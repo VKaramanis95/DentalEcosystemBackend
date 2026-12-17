@@ -19,7 +19,7 @@
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
     "test:integration": "vitest run --config vitest.integration.config.mts",
-    "db:migrate:test": "node --env-file=.env.test ./node_modules/prisma/build/index.js migrate deploy",
+    "db:migrate:test": "node scripts/migrate-test-db.mjs",
     "admin:create": "tsx --tsconfig tsconfig.json scripts/create-super-admin.ts"
   },
   "dependencies": {

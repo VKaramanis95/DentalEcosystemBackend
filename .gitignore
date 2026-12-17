@@ -6,3 +6,4 @@ src/generated/
 .env*.local
 *.tsbuildinfo
 coverage/
+dev.log

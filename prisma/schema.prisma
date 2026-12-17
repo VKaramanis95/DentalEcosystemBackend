@@ -98,7 +98,7 @@ model PlatformRoleAssignment {
 }
 
 model Session {
-  id        String   @id
+  id        String   @id @default(uuid())
   expiresAt DateTime
   token     String   @unique
   createdAt DateTime @default(now())
@@ -114,7 +114,7 @@ model Session {
 
 /// Credentials and sign-in providers. For email/password the hashed password is stored here (never in User).
 model Account {
-  id                    String    @id
+  id                    String    @id @default(uuid())
   accountId             String
   providerId            String
   userId                String
@@ -136,7 +136,7 @@ model Account {
 
 /// Email-verification and password-reset tokens.
 model Verification {
-  id         String   @id
+  id         String   @id @default(uuid())
   identifier String
   value      String
   expiresAt  DateTime
@@ -149,7 +149,7 @@ model Verification {
 
 /// Better Auth rate-limit counters (database storage, so limits hold across server instances).
 model RateLimit {
-  id          String @id
+  id          String @id @default(uuid())
   key         String @unique
   count       Int
   lastRequest BigInt

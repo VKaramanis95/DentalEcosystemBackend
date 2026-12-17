@@ -3,11 +3,11 @@ import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 
 /**
- * Integration tests run against a real, separate test database configured in `.env.test`.
- * Never point `.env.test` at the development or production database.
+ * Integration tests run against the separate test database in TEST_DATABASE_URL (from the same .env).
+ * They never use DATABASE_URL, so the development database is never touched.
  */
-export default defineConfig(({ mode }) => {
-  const testEnv = loadEnv(mode === "test" ? "test" : mode, process.cwd(), "");
+export default defineConfig(() => {
+  const fileEnv = loadEnv("test", process.cwd(), "");
   return {
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
       include: ["tests/integration/**/*.test.ts"],
       fileParallelism: false,
       testTimeout: 20_000,
-      env: { ...testEnv, NODE_ENV: "test" },
+      env: { ...fileEnv, NODE_ENV: "test", LOG_LEVEL: "error", DATABASE_URL: fileEnv.TEST_DATABASE_URL ?? "" },
     },
   };
 });
