@@ -1,0 +1,90 @@
+import { AppError, BusinessRuleError, ConflictError, NotFoundError, ValidationError } from "./app.errors";
+
+/** Shown only after a correct password, so it does not reveal which emails exist. */
+function signInBlockedMessage(status: string): string {
+  switch (status) {
+    case "SUSPENDED":
+      return "Account is suspended.";
+    case "CLOSURE_PENDING":
+      return "Account closure is in progress.";
+    case "CLOSED":
+    case "ANONYMIZED":
+      return "Account is closed.";
+    default:
+      return "Account is not active.";
+  }
+}
+
+/** The user exists but may not sign in or keep a session (403). */
+export class UserCannotSignInError extends AppError {
+  constructor(public readonly userStatus: string) {
+    super("ACCOUNT_NOT_ACTIVE", signInBlockedMessage(userStatus), 403);
+  }
+}
+
+/** PENDING / RESTRICTED users reaching an endpoint that needs a fully active account (403). */
+export class LimitedAccessError extends AppError {
+  constructor(userStatus: string) {
+    super(
+      userStatus === "PENDING" ? "EMAIL_NOT_CONFIRMED" : "ACCOUNT_RESTRICTED",
+      userStatus === "PENDING"
+        ? "Please confirm your email address to use this feature."
+        : "Your account has limited access.",
+      403,
+    );
+  }
+}
+
+export class UserNotFoundError extends NotFoundError {
+  constructor() {
+    super("User");
+  }
+}
+
+export class InvalidUserStatusTransitionError extends BusinessRuleError {
+  constructor(from: string, to: string) {
+    super("INVALID_STATUS_TRANSITION", `Cannot change status from ${from} to ${to}.`, { from, to });
+  }
+}
+
+export class UserStatusUnchangedError extends ValidationError {
+  constructor(status: string) {
+    super(`Account is already ${status}.`);
+  }
+}
+
+export class CannotChangeOwnStatusError extends ValidationError {
+  constructor() {
+    super("You cannot change your own status.");
+  }
+}
+
+export class CannotChangeVerificationError extends ValidationError {
+  constructor() {
+    super("Licence verification applies only to dentists and dental technicians.");
+  }
+}
+
+export class InvalidAccountTypeError extends BusinessRuleError {
+  constructor() {
+    super("INVALID_ACCOUNT_TYPE", "The account type is not valid.");
+  }
+}
+
+export class StaffRoleAlreadyAssignedError extends ConflictError {
+  constructor() {
+    super("User already has this role.");
+  }
+}
+
+export class StaffRoleNotFoundError extends NotFoundError {
+  constructor() {
+    super("Active role");
+  }
+}
+
+export class CannotRemoveOwnSuperAdminError extends ValidationError {
+  constructor() {
+    super("You cannot remove your own super admin role.");
+  }
+}

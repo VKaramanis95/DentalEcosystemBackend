@@ -1,0 +1,66 @@
+import { z } from "zod";
+
+/**
+ * All environment variables, validated once at startup.
+ * Read configuration only through `env` – never through `process.env` elsewhere.
+ */
+const commaSeparatedList = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0),
+  );
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z
+    .string()
+    .min(1, "DATABASE_URL is required")
+    .refine((value) => value.startsWith("postgres://") || value.startsWith("postgresql://"), {
+      message: "DATABASE_URL must be a PostgreSQL connection string",
+    }),
+  /** Browser origins allowed to call the API with cookies (the website). Also Better Auth's trusted origins. */
+  CORS_ORIGINS: commaSeparatedList,
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+
+  /** At least 32 random characters, e.g. `openssl rand -base64 32`. Different per environment. */
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
+  /** Public URL of this API (no trailing slash), e.g. http://localhost:4000 or https://api.example.gr */
+  BETTER_AUTH_URL: z.url("BETTER_AUTH_URL must be a URL"),
+
+  /**
+   * How emails are sent. `log` writes them to the server log and is allowed only in development and test.
+   * A real provider must be chosen before production (decision pending).
+   */
+  MAIL_DRIVER: z.enum(["log"]).default("log"),
+  MAIL_FROM: z.string().default("Dental Ecosystem <no-reply@localhost>"),
+}).superRefine((value, ctx) => {
+  if (value.NODE_ENV === "production" && value.MAIL_DRIVER === "log") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["MAIL_DRIVER"],
+      message: "The `log` mail driver is not allowed in production. Configure a real email provider.",
+    });
+  }
+  if (value.NODE_ENV === "production" && !value.BETTER_AUTH_URL.startsWith("https://")) {
+    ctx.addIssue({ code: "custom", path: ["BETTER_AUTH_URL"], message: "BETTER_AUTH_URL must use https in production." });
+  }
+});
+
+export type Env = z.infer<typeof EnvSchema>;
+
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const result = EnvSchema.safeParse(source);
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`)
+      .join("\n");
+    throw new Error(`Invalid environment configuration:\n${problems}`);
+  }
+  return result.data;
+}
+
+export const env: Env = parseEnv(process.env);

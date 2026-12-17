@@ -1,0 +1,22 @@
+# Dental Ecosystem API
+
+Backend for the Dental Ecosystem website and Flutter app. Next.js Pages API, Prisma, PostgreSQL, Better Auth.
+Development rules: `AGENTS.md`. Decisions: `docs/decisions.md`. Auth, user and admin endpoints: `docs/modules/auth.md`.
+
+## First run
+```bash
+npm install                     # also generates the Prisma client
+cp .env.example .env            # fill in DATABASE_URL and BETTER_AUTH_SECRET
+npm run db:migrate -- --name auth_users_staff
+npm run admin:create            # first super admin from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+npm run dev                     # http://localhost:4000
+```
+
+## Tests
+```bash
+npm test                        # unit tests, no database needed
+cp .env.test.example .env.test  # separate test database
+npm run db:migrate:test
+npm run test:integration        # auth flow against the test database
+npm run typecheck
+```

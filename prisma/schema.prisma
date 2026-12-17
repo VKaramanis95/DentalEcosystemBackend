@@ -1,0 +1,177 @@
+// Dental Ecosystem – database schema.
+// Models are added module by module (see AGENTS.md section 13). Every change goes through `npm run db:migrate`.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Module: Auth + Users
+// User, Session, Account, Verification and RateLimit follow the tables Better Auth 1.7
+// expects (model and field names must not be renamed). Our own fields are added to User.
+// Enum values and staff roles follow the earlier NestJS backend.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One profession/account type per user (docs/decisions.md). Null only for internal staff accounts.
+/// Values match the NestJS backend.
+enum AccountType {
+  PATIENT
+  DENTIST
+  DENTAL_TECHNICIAN /// includes dental laboratories
+  DENTAL_SERVICES
+  DENTAL_BUSINESS
+}
+
+/// Professional licence verification only (dentists and dental technicians).
+enum VerificationStatus {
+  NOT_REQUIRED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+/// Account lifecycle (spec v2.5). Sign-in and transition rules live in src/models/user.model.ts.
+enum UserStatus {
+  PENDING         /// registered, email not confirmed: can sign in with limited access
+  ACTIVE          /// full access
+  RESTRICTED      /// limited access, set by an admin
+  SUSPENDED       /// cannot sign in, set by an admin
+  CLOSURE_PENDING /// closure requested: cannot sign in, open obligations are being settled
+  CLOSED          /// cannot sign in
+  ANONYMIZED      /// personal data removed: terminal
+}
+
+/// Staff roles. A user may hold several; permissions per role are in src/policies/permissions.ts.
+enum PlatformRole {
+  SUPER_ADMIN
+  ADMIN
+  VERIFICATION_ADMIN
+  CATALOGUE_ADMIN
+  SUPPORT_ADMIN
+}
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  accountType        AccountType?
+  verificationStatus VerificationStatus @default(NOT_REQUIRED)
+  status             UserStatus         @default(PENDING)
+  lastLoginAt        DateTime?
+  closureRequestedAt DateTime?
+  closedAt           DateTime?
+  anonymizedAt       DateTime?
+
+  sessions           Session[]
+  accounts           Account[]
+  auditLogs          AuditLog[]
+  staffRoles         PlatformRoleAssignment[] @relation("StaffRoleUser")
+  staffRolesAssigned PlatformRoleAssignment[] @relation("StaffRoleAssignedBy")
+
+  @@index([accountType, status])
+  @@map("users")
+}
+
+/// Staff role history. An active role has revokedAt = null; revoking keeps the row.
+model PlatformRoleAssignment {
+  id           String       @id @default(uuid())
+  userId       String
+  user         User         @relation("StaffRoleUser", fields: [userId], references: [id], onDelete: Cascade)
+  role         PlatformRole
+  assignedById String?
+  assignedBy   User?        @relation("StaffRoleAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  grantedAt    DateTime     @default(now())
+  revokedAt    DateTime?
+
+  @@index([userId, revokedAt])
+  @@map("platform_role_assignments")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Credentials and sign-in providers. For email/password the hashed password is stored here (never in User).
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+/// Email-verification and password-reset tokens.
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+/// Better Auth rate-limit counters (database storage, so limits hold across server instances).
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rate_limits")
+}
+
+/// Audit trail for sensitive operations (AGENTS.md section 10). Rows are never updated or deleted by the application.
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String?
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String?
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

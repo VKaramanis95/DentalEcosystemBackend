@@ -1,0 +1,43 @@
+{
+  "name": "dental-ecosystem-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dental Ecosystem backend API (Next.js Pages API, Prisma, PostgreSQL)",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "dev": "next dev -p 4000",
+    "build": "next build",
+    "start": "next start -p 4000",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "postinstall": "prisma generate",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "db:migrate:test": "node --env-file=.env.test ./node_modules/prisma/build/index.js migrate deploy",
+    "admin:create": "tsx --tsconfig tsconfig.json scripts/create-super-admin.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "better-auth": "^1.7.30",
+    "dotenv": "^17.2.0",
+    "next": "^16.5.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "prisma": "^7.10.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

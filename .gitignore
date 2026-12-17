@@ -1,0 +1,8 @@
+node_modules/
+.next/
+src/generated/
+.env
+.env.test
+.env*.local
+*.tsbuildinfo
+coverage/
