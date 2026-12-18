@@ -37,6 +37,21 @@ describe("sign-in and limited access (NestJS rules)", () => {
     expect(() => user.assertCanSignIn()).toThrow(UserCannotSignInError);
   });
 
+  it("gives a specific error code for each blocked status", () => {
+    const code = (status: UserStatus) => {
+      try {
+        buildUser({ status }).assertCanSignIn();
+      } catch (error) {
+        return (error as UserCannotSignInError).code;
+      }
+      return "";
+    };
+    expect(code("SUSPENDED")).toBe("ACCOUNT_SUSPENDED");
+    expect(code("CLOSURE_PENDING")).toBe("ACCOUNT_CLOSURE_PENDING");
+    expect(code("CLOSED")).toBe("ACCOUNT_CLOSED");
+    expect(code("ANONYMIZED")).toBe("ACCOUNT_CLOSED");
+  });
+
   it("gives specific messages for blocked statuses", () => {
     const message = (status: UserStatus) => {
       try {

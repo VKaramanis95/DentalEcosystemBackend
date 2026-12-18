@@ -55,6 +55,10 @@ Better Auth (`/api/auth/*`) uses its own response format; `/api/v1/*` uses ours 
 | DELETE | `/api/v1/users/{id}/staff-roles/{role}` | staff.manage | – | `{ data: AdminUser }`, 404 if not held |
 | DELETE | `/api/v1/users/{id}` | staff.manage | – | `{ data: { deleted: true } }` |
 
+Sign-in refusals (Better Auth format `{ code, message }`): `401 INVALID_EMAIL_OR_PASSWORD`, `403 ACCOUNT_SUSPENDED`,
+`403 ACCOUNT_CLOSURE_PENDING`, `403 ACCOUNT_CLOSED`, `403 ACCOUNT_NOT_ACTIVE`; sign-up with a used email:
+`422 USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`; `429` too many attempts. Clients should match on `code`, not on the message.
+
 Errors: `400 VALIDATION_ERROR` (bad id/body, invalid transition, own status), `401` no session or account no longer active,
 `403` missing permission / limited access (`EMAIL_NOT_CONFIRMED`, `ACCOUNT_RESTRICTED`), `404`, `409`.
 

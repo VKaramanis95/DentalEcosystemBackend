@@ -15,10 +15,25 @@ function signInBlockedMessage(status: string): string {
   }
 }
 
+/** One error code per blocked status, so clients can show the right message without matching text. */
+function signInBlockedCode(status: string): string {
+  switch (status) {
+    case "SUSPENDED":
+      return "ACCOUNT_SUSPENDED";
+    case "CLOSURE_PENDING":
+      return "ACCOUNT_CLOSURE_PENDING";
+    case "CLOSED":
+    case "ANONYMIZED":
+      return "ACCOUNT_CLOSED";
+    default:
+      return "ACCOUNT_NOT_ACTIVE";
+  }
+}
+
 /** The user exists but may not sign in or keep a session (403). */
 export class UserCannotSignInError extends AppError {
   constructor(public readonly userStatus: string) {
-    super("ACCOUNT_NOT_ACTIVE", signInBlockedMessage(userStatus), 403);
+    super(signInBlockedCode(userStatus), signInBlockedMessage(userStatus), 403);
   }
 }
 
