@@ -15,9 +15,37 @@ import {
   ReviewLicenceRequest,
 } from "@/dtos/licences.dto";
 import { DentistProfileRequest, DentistProfileResponse, MyDentistProfileResponse } from "@/dtos/dentist-profiles.dto";
+import {
+  ClinicNamesRequest,
+  ClinicResponse,
+  CreateClinicRequest,
+  CreateClinicResponse,
+  DecidePracticeRequest,
+  LocationRequest,
+  LocationResponse,
+  LocationReviewResponse,
+  MyPracticeResponse,
+  PracticeLinkResponse,
+  PracticeRequestResponse,
+  PublicLocationResponse,
+  ReviewLocationRequest,
+} from "@/dtos/practices.dto";
+import {
+  ChairResponse,
+  PublicChairResponse,
+  ChairReviewResponse,
+  CreateChairRequest,
+  ReviewChairRequest,
+  SetChairRatesRequest,
+  UpdateChairRequest,
+} from "@/dtos/chairs.dto";
+import { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameResponse, UsernameReviewResponse } from "@/dtos/usernames.dto";
 import { MeResponse } from "@/dtos/users.dto";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { CHAIR_LISTING_STATES, CHAIR_RATE_UNITS } from "@/models/chair.model";
+import { USERNAME_PROBLEMS, USERNAME_STATES } from "@/models/username.model";
 import { LICENCE_STATUSES } from "@/models/licence.model";
+import { PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "@/models/practice.model";
 import { ACCOUNT_TYPES, PLATFORM_ROLES } from "@/models/user.model";
 
 /**
@@ -48,6 +76,18 @@ const AUTH_ENDPOINTS: ReadonlyArray<{ path: string; tag: "Auth" | "Sessions" | "
 
 /** JSON schema of a DTO; request bodies with defaults use "input", so fields with a default are shown as optional. */
 const schema = (dto: z.ZodType, io: "input" | "output" = "output"): JsonObject => z.toJSONSchema(dto, { io }) as JsonObject;
+
+/** A path parameter `id` (UUID). */
+const idParam = (description: string): JsonObject => ({ name: "id", in: "path", required: true, description, schema: { type: "string", format: "uuid" } });
+
+/** A paginated list: { data: T[], meta: { page, limit, total, totalPages } }. */
+const pageOf = (item: JsonObject): JsonObject => ({
+  type: "object",
+  properties: {
+    data: { type: "array", items: item },
+    meta: { type: "object", properties: { page: { type: "integer" }, limit: { type: "integer" }, total: { type: "integer" }, totalPages: { type: "integer" } } },
+  },
+});
 
 const ErrorResponse: JsonObject = {
   type: "object",
@@ -217,6 +257,48 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The licence", content: json(dataOf({ $ref: "#/components/schemas/Licence" })) }, ...errors(400, 401, 403, 409) },
     },
   },
+  "/api/v1/users/me/username": {
+    get: {
+      tags: ["My account"],
+      summary: "My public username",
+      description: "The username shown instead of the private name in Marketplace and Rent a Chair. `username` is null before the first request. Not for staff accounts.",
+      security: signedIn,
+      responses: { "200": { description: "My username", content: json(dataOf({ $ref: "#/components/schemas/MyUsername" })) }, ...errors(401, 403) },
+    },
+    put: {
+      tags: ["My account"],
+      summary: "Choose or change my username",
+      description: `3–30 Latin letters, digits and single . _ - ; starts with a letter; not the account's real first or last name (also in Greek), no staff-like words, phone numbers or links (400 \`USERNAME_INVALID\`, \`details.reason\`: ${USERNAME_PROBLEMS.join(", ")}). 409 \`USERNAME_TAKEN\`. A new name waits for staff approval; the approved one stays visible meanwhile.`,
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/UsernameRequest" }) },
+      responses: { "200": { description: "My username", content: json(dataOf({ $ref: "#/components/schemas/Username" })) }, ...errors(400, 401, 403, 409) },
+    },
+  },
+  "/api/v1/usernames/reviews": {
+    get: {
+      tags: ["Admin – usernames"],
+      summary: "Username review queue",
+      description: `${staff("verification.review")} Oldest first. Leave out \`state\` to see every state.`,
+      security: signedIn,
+      parameters: [
+        { name: "state", in: "query", schema: { type: "string", enum: [...USERNAME_STATES] } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Usernames with their accounts", content: json(pageOf({ $ref: "#/components/schemas/UsernameReview" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/usernames/{id}/review": {
+    patch: {
+      tags: ["Admin – usernames"],
+      summary: "Approve or reject a username",
+      description: `${staff("verification.review")} Only a PENDING username (409 \`USERNAME_NOT_PENDING\`). Approval makes it public; a rejection needs a reason and keeps the previously approved name.`,
+      security: signedIn,
+      parameters: [idParam("User id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ReviewUsernameRequest" }) },
+      responses: { "200": { description: "The username", content: json(dataOf({ $ref: "#/components/schemas/Username" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
   "/api/v1/users/me/dentist-profile": {
     get: {
       tags: ["My account"],
@@ -232,6 +314,266 @@ export const V1_PATHS: Record<string, JsonObject> = {
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/DentistProfileRequest" }) },
       responses: { "200": { description: "The saved profile", content: json(dataOf({ $ref: "#/components/schemas/DentistProfile" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/practices/mine": {
+    get: {
+      tags: ["Practices"],
+      summary: "My practices",
+      description: "Every practice of the signed-in dentist: clinics they own, practices they work at, and their requests (except withdrawn ones).",
+      security: signedIn,
+      responses: { "200": { description: "My practices", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/MyPractice" } })) }, ...errors(401, 403) },
+    },
+  },
+  "/api/v1/clinics": {
+    post: {
+      tags: ["Practices"],
+      summary: "Create my clinic",
+      description: "Dentists with a VERIFIED licence (403 `PROFESSIONAL_NOT_VERIFIED`). The creator becomes the owner; the address starts PENDING and is public only after an admin approves the premises.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateClinicRequest" }) },
+      responses: { "201": { description: "The clinic and its first address", content: json(dataOf({ $ref: "#/components/schemas/CreateClinic" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/clinics/{id}": {
+    patch: {
+      tags: ["Practices"],
+      summary: "Rename my clinic",
+      description: "Owner only. Changing the names does not send the addresses back to review.",
+      security: signedIn,
+      parameters: [idParam("Clinic id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ClinicNamesRequest" }) },
+      responses: { "200": { description: "The clinic", content: json(dataOf({ $ref: "#/components/schemas/Clinic" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/clinics/{id}/locations": {
+    post: {
+      tags: ["Practices"],
+      summary: "Add another address to my clinic",
+      description: "Owner only. The new address starts PENDING.",
+      security: signedIn,
+      parameters: [idParam("Clinic id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocationRequest" }) },
+      responses: { "201": { description: "The address", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/locations": {
+    get: {
+      tags: ["Practices"],
+      summary: "Find a practice to work at",
+      description: "Verified dentists. Approved addresses only, matched on clinic name, municipality or postal code.",
+      security: signedIn,
+      parameters: [
+        { name: "q", in: "query", schema: { type: "string", maxLength: 80 } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Approved practices", content: json(pageOf({ $ref: "#/components/schemas/PublicLocation" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/locations/{id}": {
+    patch: {
+      tags: ["Practices"],
+      summary: "Edit an address of my clinic",
+      description: "Owner only. Changing the address lines, postal code or municipality (or editing a rejected address) sends it back to PENDING review; `meta.backToReview` says so. Label and phone changes do not.",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocationRequest" }) },
+      responses: { "200": { description: "The address", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/locations/{id}/practice-requests": {
+    post: {
+      tags: ["Practices"],
+      summary: "Ask to work at a practice",
+      description: "Verified dentists. Only an approved address of a clinic the dentist does not own (409 `LOCATION_NOT_AVAILABLE`). The clinic owner approves or declines. 409 `CONFLICT` if a request is already open or approved.",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      responses: { "201": { description: "The request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/practice-requests": {
+    get: {
+      tags: ["Practices"],
+      summary: "Requests and associates at my clinics",
+      description: "Clinic owners. Without `state`, every state except withdrawn.",
+      security: signedIn,
+      parameters: [{ name: "state", in: "query", schema: { type: "string", enum: [...PRACTICE_APPROVAL_STATES] } }],
+      responses: { "200": { description: "Requests", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/PracticeRequest" } })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/practice-requests/{id}": {
+    patch: {
+      tags: ["Practices"],
+      summary: "Approve or decline a request",
+      description: "Owner of the practice only; the request must be PENDING (409 `PRACTICE_REQUEST_CLOSED`).",
+      security: signedIn,
+      parameters: [idParam("Request id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/DecidePracticeRequest" }) },
+      responses: { "200": { description: "The request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+    delete: {
+      tags: ["Practices"],
+      summary: "Withdraw, leave or revoke",
+      description: "The dentist withdraws their request or leaves the practice (WITHDRAWN); the owner revokes an approved associate (REVOKED). The owner's own link cannot be removed (409).",
+      security: signedIn,
+      parameters: [idParam("Request id (UUID)")],
+      responses: { "200": { description: "The ended request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/locations/reviews": {
+    get: {
+      tags: ["Admin – premises"],
+      summary: "Premises review queue",
+      description: `${staff("verification.review")} Oldest first. Leave out \`state\` to see every state.`,
+      security: signedIn,
+      parameters: [
+        { name: "state", in: "query", schema: { type: "string", enum: [...PREMISES_REVIEW_STATES] } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Addresses with clinic and owners", content: json(pageOf({ $ref: "#/components/schemas/LocationReview" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/locations/{id}/review": {
+    patch: {
+      tags: ["Admin – premises"],
+      summary: "Approve or reject an address",
+      description: `${staff("verification.review")} Only a PENDING address (409 \`LOCATION_NOT_PENDING\`). A rejection needs a reason the owner will see. Staff cannot review their own clinic.`,
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ReviewLocationRequest" }) },
+      responses: { "200": { description: "The reviewed address", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/chair-listings": {
+    get: {
+      tags: ["Find a chair"],
+      summary: "Search published chairs",
+      description: "Verified dentists only. Published chairs at approved addresses of other clinics, newest first. Shows the municipality and the owner's approved username (null = anonymous); never the exact address or names.",
+      security: signedIn,
+      parameters: [
+        { name: "q", in: "query", description: "Municipality (contains; accents and case ignored) or postal code (starts with)", schema: { type: "string", maxLength: 80 } },
+        { name: "facilities", in: "query", description: "Comma-separated; every one must be offered", schema: { type: "string" }, example: "SUCTION,PARKING" },
+        { name: "unit", in: "query", description: "Only chairs that can be rented per this unit", schema: { type: "string", enum: [...CHAIR_RATE_UNITS] } },
+        { name: "maxPriceMinor", in: "query", description: "At most this price in cents per `priceUnit`", schema: { type: "integer", minimum: 1 } },
+        { name: "priceUnit", in: "query", description: "Unit of `maxPriceMinor` and of the price sort; default `unit`, else DAY", schema: { type: "string", enum: [...CHAIR_RATE_UNITS] } },
+        { name: "sort", in: "query", schema: { type: "string", enum: ["newest", "price"], default: "newest" } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Chairs", content: json(pageOf({ $ref: "#/components/schemas/PublicChair" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/chair-listings/{id}": {
+    get: {
+      tags: ["Find a chair"],
+      summary: "One published chair",
+      description: "Verified dentists only. 404 unless the listing is published and its address approved.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/PublicChair" })) }, ...errors(401, 403, 404) },
+    },
+  },
+  "/api/v1/locations/{id}/chairs": {
+    get: {
+      tags: ["Chairs"],
+      summary: "Chairs at my address",
+      description: "Clinic owners only (verified dentist). Each chair with its listing state, current prices and what is missing before review.",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      responses: { "200": { description: "Chairs", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/Chair" } })) }, ...errors(401, 403, 404) },
+    },
+    post: {
+      tags: ["Chairs"],
+      summary: "Add a chair",
+      description: "Clinic owners only. Starts as a private DRAFT; it can be prepared before the address is approved. Amounts are integer cents (EUR). 409 `CHAIR_CODE_TAKEN` if the name is used at this address; 400 `CHAIR_CONTACT_DETAILS` for phone numbers, emails or links in the texts.",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateChairRequest" }) },
+      responses: { "201": { description: "The new chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/chairs/{id}": {
+    patch: {
+      tags: ["Chairs"],
+      summary: "Edit a chair",
+      description: "Name, description, conditions, exclusions and facilities (the list replaces the old one). A PUBLISHED listing stays public; a change shows it again in the staff check list (`meta.changedLive`). 400 `CHAIR_CONTACT_DETAILS` for contact details in the texts.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateChairRequest" }) },
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+    delete: {
+      tags: ["Chairs"],
+      summary: "Delete a chair",
+      description: "Removes the chair, its listing and its price history.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404) },
+    },
+  },
+  "/api/v1/chairs/{id}/rates": {
+    put: {
+      tags: ["Chairs"],
+      summary: "Set the prices",
+      description: "The full set of current prices, at most one per unit. Changes are kept as new versions and apply at once, without a new review.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/SetChairRatesRequest" }) },
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/chairs/{id}/publish": {
+    post: {
+      tags: ["Chairs"],
+      summary: "Publish",
+      description: "Publishes at once from DRAFT, REJECTED or UNPUBLISHED; staff check it afterwards and may take it down. Needs an APPROVED address, at least one price and a description (409 `CHAIR_NOT_READY`, `details.missing`). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/chairs/{id}/unpublish": {
+    post: {
+      tags: ["Chairs"],
+      summary: "Take down",
+      description: "From PUBLISHED (or an old PENDING_REVIEW) to UNPUBLISHED. The owner can publish it again.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/chairs/reviews": {
+    get: {
+      tags: ["Admin – chairs"],
+      summary: "Chair listing check list",
+      description: `${staff("verification.review")} Oldest first. \`toCheck=true\`: published listings nobody has checked since their last change (and listings still pending from before 19 Dec 2026). Otherwise filter by \`state\`, or leave both out to see every listing.`,
+      security: signedIn,
+      parameters: [
+        { name: "toCheck", in: "query", schema: { type: "string", enum: ["true", "false"] } },
+        { name: "state", in: "query", schema: { type: "string", enum: [...CHAIR_LISTING_STATES] } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Chairs with address, clinic and owners", content: json(pageOf({ $ref: "#/components/schemas/ChairReview" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/chairs/{id}/review": {
+    patch: {
+      tags: ["Admin – chairs"],
+      summary: "Mark a chair checked, or take it down",
+      description: `${staff("verification.review")} For PUBLISHED (or old PENDING_REVIEW) listings (409 \`CHAIR_LISTING_STATE\`). APPROVED marks it checked (and publishes an old pending one); REJECTED takes it down with a reason the owner sees. Staff cannot review their own clinic.`,
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ReviewChairRequest" }) },
+      responses: {
+        "200": {
+          description: "The decision",
+          content: json(dataOf({ type: "object", properties: { id: { type: "string" }, state: { type: "string", enum: [...CHAIR_LISTING_STATES] }, reviewedAt: { type: ["string", "null"], format: "date-time" }, rejectionReason: { type: ["string", "null"] } } })),
+        },
+        ...errors(400, 401, 403, 404, 409),
+      },
     },
   },
   "/api/v1/licences": {
@@ -349,6 +691,12 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Admin – users", description: "Staff manage user accounts" },
       { name: "Admin – staff roles", description: "Super admin manages staff roles" },
       { name: "Admin – licences", description: "Verification admins review professional licences" },
+      { name: "Practices", description: "Clinics, their addresses and where dentists practise (verified dentists)" },
+      { name: "Admin – premises", description: "Verification admins approve practice addresses" },
+      { name: "Chairs", description: "Clinic owners list chairs for rent (published at once, checked by staff afterwards)" },
+      { name: "Admin – chairs", description: "Verification admins check published chair listings and take them down if needed" },
+      { name: "Find a chair", description: "Verified dentists search published chairs of other clinics" },
+      { name: "Admin – usernames", description: "Verification admins approve public usernames" },
       { name: "System", description: "Health" },
     ],
     paths: { ...authDocs.paths, ...V1_PATHS },
@@ -366,6 +714,31 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         UpdateVerificationRequest: schema(UpdateVerificationRequest),
         StaffRoleRequest: schema(StaffRoleRequest),
         DentistProfile: schema(DentistProfileResponse),
+        Clinic: schema(ClinicResponse),
+        CreateClinic: schema(CreateClinicResponse),
+        Location: schema(LocationResponse),
+        PublicLocation: schema(PublicLocationResponse),
+        MyPractice: schema(MyPracticeResponse),
+        PracticeLink: schema(PracticeLinkResponse),
+        PracticeRequest: schema(PracticeRequestResponse),
+        LocationReview: schema(LocationReviewResponse),
+        Chair: schema(ChairResponse),
+        ChairReview: schema(ChairReviewResponse),
+        CreateChairRequest: schema(CreateChairRequest, "input"),
+        UpdateChairRequest: schema(UpdateChairRequest, "input"),
+        SetChairRatesRequest: schema(SetChairRatesRequest, "input"),
+        ReviewChairRequest: schema(ReviewChairRequest),
+        PublicChair: schema(PublicChairResponse),
+        Username: schema(UsernameResponse),
+        MyUsername: schema(MyUsernameResponse),
+        UsernameReview: schema(UsernameReviewResponse),
+        UsernameRequest: schema(UsernameRequest, "input"),
+        ReviewUsernameRequest: schema(ReviewUsernameRequest),
+        CreateClinicRequest: schema(CreateClinicRequest, "input"),
+        ClinicNamesRequest: schema(ClinicNamesRequest, "input"),
+        LocationRequest: schema(LocationRequest, "input"),
+        DecidePracticeRequest: schema(DecidePracticeRequest),
+        ReviewLocationRequest: schema(ReviewLocationRequest),
         MyDentistProfile: schema(MyDentistProfileResponse),
         DentistProfileRequest: schema(DentistProfileRequest, "input"),
         Licence: schema(LicenceResponse),

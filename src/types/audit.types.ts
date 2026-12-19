@@ -16,6 +16,23 @@ export const AUDIT_ACTIONS = {
   licenceCorrected: "licences.corrected",
   licenceReviewed: "licences.reviewed",
   dentistProfileSaved: "dentist_profiles.saved",
+  clinicCreated: "clinics.created",
+  clinicUpdated: "clinics.updated",
+  locationAdded: "locations.added",
+  locationUpdated: "locations.updated",
+  locationReviewed: "locations.reviewed",
+  practiceRequested: "practices.requested",
+  practiceDecided: "practices.decided",
+  practiceEnded: "practices.ended",
+  chairCreated: "chairs.created",
+  chairUpdated: "chairs.updated",
+  chairRatesChanged: "chairs.rates_changed",
+  chairPublished: "chairs.published",
+  chairUnpublished: "chairs.unpublished",
+  chairDeleted: "chairs.deleted",
+  chairReviewed: "chairs.reviewed",
+  usernameRequested: "usernames.requested",
+  usernameReviewed: "usernames.reviewed",
 } as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 

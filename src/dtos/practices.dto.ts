@@ -1,0 +1,212 @@
+import { z } from "zod";
+import { paginationQuery } from "@/lib/pagination";
+import { MAX_PHONE_LENGTH, isValidPhone } from "@/models/dentist-profile.model";
+import {
+  MAX_ADDRESS_LINE_LENGTH,
+  MAX_LEGAL_NAME_LENGTH,
+  MAX_LOCATION_LABEL_LENGTH,
+  MAX_MUNICIPALITY_LENGTH,
+  MAX_ORGANIZATION_NAME_LENGTH,
+  MAX_PREMISES_REASON_LENGTH,
+  PRACTICE_APPROVAL_STATES,
+  PRACTICE_SOURCES,
+  PREMISES_REVIEW_STATES,
+  isValidGreekPostalCode,
+  type Location,
+  type PracticeLink,
+} from "@/models/practice.model";
+import type {
+  LocationReviewItem,
+  LocationWithOrganization,
+  MyPractice,
+  OrganizationRecord,
+  PersonSummary,
+  PracticeRequestView,
+} from "@/repositories/practices.repository";
+
+/** What the clinic and practice endpoints receive and return. */
+
+const text = (min: number, max: number) => z.string().trim().min(min).max(max);
+const optionalText = (max: number) => z.string().trim().max(max).nullish();
+
+/** An address in Greece. */
+export const LocationRequest = z.object({
+  label: optionalText(MAX_LOCATION_LABEL_LENGTH),
+  addressLine1: text(3, MAX_ADDRESS_LINE_LENGTH),
+  addressLine2: optionalText(MAX_ADDRESS_LINE_LENGTH),
+  postalCode: z.string().trim().refine(isValidGreekPostalCode, { message: "Enter a five-digit postal code." }),
+  municipality: text(2, MAX_MUNICIPALITY_LENGTH),
+  phone: z
+    .string()
+    .trim()
+    .max(MAX_PHONE_LENGTH)
+    .refine((value) => value === "" || isValidPhone(value), { message: "Enter a phone number with 7 to 15 digits." })
+    .nullish(),
+});
+export type LocationRequest = z.infer<typeof LocationRequest>;
+
+export const ClinicNamesRequest = z.object({
+  publicName: text(2, MAX_ORGANIZATION_NAME_LENGTH),
+  legalName: optionalText(MAX_LEGAL_NAME_LENGTH),
+});
+
+/** POST /api/v1/clinics */
+export const CreateClinicRequest = ClinicNamesRequest.extend({ location: LocationRequest });
+
+export const IdParams = z.object({ id: z.uuid() });
+
+/** GET /api/v1/locations?q=&page=&limit= */
+export const SearchLocationsQuery = paginationQuery(["municipality"]).extend({ q: z.string().trim().max(80).optional() });
+
+/** GET /api/v1/locations/reviews?state=&page=&limit= */
+export const LocationReviewsQuery = paginationQuery(["submittedAt"]).extend({ state: z.enum(PREMISES_REVIEW_STATES).optional() });
+
+/** PATCH /api/v1/locations/{id}/review */
+export const ReviewLocationRequest = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("APPROVED") }),
+  z.object({ decision: z.literal("REJECTED"), reason: text(3, MAX_PREMISES_REASON_LENGTH) }),
+]);
+
+/** GET /api/v1/practice-requests?state= */
+export const PracticeRequestsQuery = z.object({ state: z.enum(PRACTICE_APPROVAL_STATES).optional() });
+
+/** PATCH /api/v1/practice-requests/{id} */
+export const DecidePracticeRequest = z.object({ decision: z.enum(["APPROVED", "DECLINED"]) });
+
+// ── Responses ─────────────────────────────────────────────────────────────
+
+const iso = (value: Date | null): string | null => (value ? value.toISOString() : null);
+
+export const LocationResponse = z.object({
+  id: z.string(),
+  organizationId: z.string(),
+  label: z.string().nullable(),
+  addressLine1: z.string(),
+  addressLine2: z.string().nullable(),
+  postalCode: z.string(),
+  municipality: z.string(),
+  countryCode: z.string(),
+  phone: z.string().nullable(),
+  reviewState: z.enum(PREMISES_REVIEW_STATES),
+  submittedAt: z.iso.datetime(),
+  reviewedAt: z.iso.datetime().nullable(),
+  rejectionReason: z.string().nullable(),
+});
+export type LocationResponse = z.infer<typeof LocationResponse>;
+
+/** An approved practice in the search for associates: no review details. */
+export const PublicLocationResponse = LocationResponse.pick({
+  id: true,
+  label: true,
+  addressLine1: true,
+  addressLine2: true,
+  postalCode: true,
+  municipality: true,
+  phone: true,
+}).extend({ clinic: z.object({ id: z.string(), publicName: z.string() }) });
+
+export const ClinicResponse = z.object({ id: z.string(), publicName: z.string(), legalName: z.string().nullable() });
+
+export const CreateClinicResponse = z.object({ clinic: ClinicResponse, location: LocationResponse });
+
+export const PracticeLinkResponse = z.object({
+  id: z.string(),
+  locationId: z.string(),
+  source: z.enum(PRACTICE_SOURCES),
+  approvalState: z.enum(PRACTICE_APPROVAL_STATES),
+  requestedAt: z.iso.datetime(),
+  decidedAt: z.iso.datetime().nullable(),
+});
+
+/** GET /api/v1/practices/mine – one practice of the signed-in dentist. */
+export const MyPracticeResponse = PracticeLinkResponse.extend({
+  isOwner: z.boolean(),
+  clinic: ClinicResponse,
+  location: LocationResponse,
+});
+
+const PersonResponse = z.object({ id: z.string(), firstName: z.string().nullable(), lastName: z.string().nullable(), name: z.string(), email: z.email() });
+
+/** GET /api/v1/practice-requests – a request or associate at the owner's location. */
+export const PracticeRequestResponse = PracticeLinkResponse.extend({
+  dentist: PersonResponse,
+  clinic: z.object({ id: z.string(), publicName: z.string() }),
+  location: LocationResponse.pick({ id: true, label: true, addressLine1: true, postalCode: true, municipality: true }),
+});
+
+/** GET /api/v1/locations/reviews – an address waiting for (or past) the premises review. */
+export const LocationReviewResponse = LocationResponse.extend({
+  clinic: ClinicResponse,
+  owners: z.array(PersonResponse),
+});
+
+export function toLocationResponse(location: Location): LocationResponse {
+  return {
+    id: location.id,
+    organizationId: location.organizationId,
+    label: location.label,
+    addressLine1: location.addressLine1,
+    addressLine2: location.addressLine2,
+    postalCode: location.postalCode,
+    municipality: location.municipality,
+    countryCode: location.countryCode,
+    phone: location.phone,
+    reviewState: location.reviewState,
+    submittedAt: location.submittedAt.toISOString(),
+    reviewedAt: iso(location.reviewedAt),
+    rejectionReason: location.rejectionReason,
+  };
+}
+
+export function toClinicResponse(organization: Pick<OrganizationRecord, "id" | "publicName" | "legalName">) {
+  return { id: organization.id, publicName: organization.publicName, legalName: organization.legalName };
+}
+
+export function toPracticeLinkResponse(link: PracticeLink): z.infer<typeof PracticeLinkResponse> {
+  return {
+    id: link.id,
+    locationId: link.locationId,
+    source: link.source,
+    approvalState: link.approvalState,
+    requestedAt: link.requestedAt.toISOString(),
+    decidedAt: iso(link.decidedAt),
+  };
+}
+
+/** Associates do not see the clinic's legal name. */
+export function toMyPracticeResponse({ link, location, organization, isOwner }: MyPractice): z.infer<typeof MyPracticeResponse> {
+  return {
+    ...toPracticeLinkResponse(link),
+    isOwner,
+    clinic: { ...toClinicResponse(organization), legalName: isOwner ? organization.legalName : null },
+    location: toLocationResponse(location),
+  };
+}
+
+export function toPublicLocationResponse({ location, organization }: LocationWithOrganization): z.infer<typeof PublicLocationResponse> {
+  return {
+    id: location.id,
+    label: location.label,
+    addressLine1: location.addressLine1,
+    addressLine2: location.addressLine2,
+    postalCode: location.postalCode,
+    municipality: location.municipality,
+    phone: location.phone,
+    clinic: { id: organization.id, publicName: organization.publicName },
+  };
+}
+
+const toPerson = (person: PersonSummary) => ({ ...person });
+
+export function toPracticeRequestResponse({ link, dentist, location, organization }: PracticeRequestView): z.infer<typeof PracticeRequestResponse> {
+  return {
+    ...toPracticeLinkResponse(link),
+    dentist: toPerson(dentist),
+    clinic: { id: organization.id, publicName: organization.publicName },
+    location: { id: location.id, label: location.label, addressLine1: location.addressLine1, postalCode: location.postalCode, municipality: location.municipality },
+  };
+}
+
+export function toLocationReviewResponse({ location, organization, owners }: LocationReviewItem): z.infer<typeof LocationReviewResponse> {
+  return { ...toLocationResponse(location), clinic: toClinicResponse(organization), owners: owners.map(toPerson) };
+}

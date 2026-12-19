@@ -1,6 +1,28 @@
 import type { DbClient } from "@/lib/transaction";
+import { ChairListing, type ChairListingState, type ChairRateInput } from "@/models/chair.model";
+import type { ChairRecord, ChairReviewItem, ChairsRepository, NewChair, PublishedChair, PublishedChairQuery } from "@/repositories/chairs.repository";
+import { PublicUsername, type UsernameState } from "@/models/username.model";
+import type { UsernameReviewItem, UsernamesRepository } from "@/repositories/usernames.repository";
 import { DentistProfile, type DentistProfileProps } from "@/models/dentist-profile.model";
 import { Licence, type LicenceProps } from "@/models/licence.model";
+import {
+  Location,
+  PracticeLink,
+  type NewLocationValues,
+  type NewPracticeLinkValues,
+  type PracticeApprovalState,
+  type PremisesReviewState,
+} from "@/models/practice.model";
+import type {
+  LocationReviewItem,
+  LocationWithOrganization,
+  MyPractice,
+  OrganizationRecord,
+  Page,
+  PersonSummary,
+  PracticeRequestView,
+  PracticesRepository,
+} from "@/repositories/practices.repository";
 import type { DentistProfilesRepository } from "@/repositories/dentist-profiles.repository";
 import type { LicenceForReview, LicenceReviewQuery, LicencesRepository } from "@/repositories/licences.repository";
 import type { PlatformRole, User } from "@/models/user.model";
@@ -125,5 +147,216 @@ export class InMemoryDentistProfilesRepository implements DentistProfilesReposit
     const profile = DentistProfile.fromPersistence({ userId, ...values, createdAt, updatedAt: now });
     this.rows.set(userId, profile);
     return profile;
+  }
+}
+
+/** In-memory clinics, addresses and practice links. Ids are "org-1", "loc-1", "link-1", … */
+export class InMemoryPracticesRepository implements PracticesRepository {
+  readonly organizations = new Map<string, OrganizationRecord>();
+  readonly locations = new Map<string, Location>();
+  readonly links = new Map<string, PracticeLink>();
+  /** Names and emails of users, for the request and review lists. */
+  readonly people = new Map<string, PersonSummary>();
+  private next = 1;
+  private id(prefix: string): string {
+    return `${prefix}-${this.next++}`;
+  }
+
+  async createClinic(input: { publicName: string; legalName: string | null; location: NewLocationValues; ownerId: string; now: Date }) {
+    const organization: OrganizationRecord = {
+      id: this.id("org"), kind: "CLINIC", publicName: input.publicName, legalName: input.legalName, ownerIds: [input.ownerId], createdAt: input.now, updatedAt: input.now,
+    };
+    this.organizations.set(organization.id, organization);
+    const location = await this.addLocation(organization.id, input.location, input.ownerId, input.now);
+    return { organization, location };
+  }
+  async findOrganization(id: string) {
+    const organization = this.organizations.get(id);
+    return organization ? { ...organization, ownerIds: [...organization.ownerIds] } : null;
+  }
+  async updateOrganization(id: string, names: { publicName: string; legalName: string | null }) {
+    const organization = { ...this.organizations.get(id)!, ...names };
+    this.organizations.set(id, organization);
+    return organization;
+  }
+  async addLocation(organizationId: string, values: NewLocationValues, ownerId: string, now: Date) {
+    const location = Location.fromPersistence({ ...values, id: this.id("loc"), organizationId, createdAt: now, updatedAt: now });
+    this.locations.set(location.id, location);
+    await this.createLink(PracticeLink.owned(ownerId, location.id, now));
+    return location;
+  }
+  async findLocation(id: string) {
+    const location = this.locations.get(id);
+    return location ? Location.fromPersistence(location.toSnapshot()) : null;
+  }
+  async saveLocation(location: Location) {
+    this.locations.set(location.id, Location.fromPersistence(location.toSnapshot()));
+  }
+  private withOrganization(location: Location): LocationWithOrganization {
+    const { id, publicName, legalName } = this.organizations.get(location.organizationId)!;
+    return { location, organization: { id, publicName, legalName } };
+  }
+  async searchApprovedLocations({ q, skip, take }: { q?: string; skip: number; take: number }): Promise<Page<LocationWithOrganization>> {
+    const text = q?.trim().toLowerCase() ?? "";
+    const matching = [...this.locations.values()]
+      .filter((location) => location.isApproved())
+      .map((location) => this.withOrganization(location))
+      .filter(({ location, organization }) => !text || organization.publicName.toLowerCase().includes(text) || location.municipality.toLowerCase().includes(text) || location.postalCode.startsWith(text));
+    return { items: matching.slice(skip, skip + take), total: matching.length };
+  }
+  async listLocationsForReview({ state, skip, take }: { state?: PremisesReviewState; skip: number; take: number }): Promise<Page<LocationReviewItem>> {
+    const matching = [...this.locations.values()]
+      .filter((location) => !state || location.reviewState === state)
+      .map((location) => ({ ...this.withOrganization(location), owners: this.organizations.get(location.organizationId)!.ownerIds.map((id) => this.person(id)) }));
+    return { items: matching.slice(skip, skip + take), total: matching.length };
+  }
+  private person(id: string): PersonSummary {
+    return this.people.get(id) ?? { id, firstName: null, lastName: null, name: id, email: `${id}@example.com` };
+  }
+  async findLinkById(id: string) {
+    const link = this.links.get(id);
+    return link ? PracticeLink.fromPersistence(link.toSnapshot()) : null;
+  }
+  async findLink(dentistId: string, locationId: string) {
+    const link = [...this.links.values()].find((item) => item.dentistId === dentistId && item.locationId === locationId);
+    return link ? PracticeLink.fromPersistence(link.toSnapshot()) : null;
+  }
+  async createLink(values: NewPracticeLinkValues) {
+    const link = PracticeLink.fromPersistence({ ...values, id: this.id("link"), createdAt: values.requestedAt, updatedAt: values.requestedAt });
+    this.links.set(link.id, link);
+    return PracticeLink.fromPersistence(link.toSnapshot());
+  }
+  async saveLink(link: PracticeLink) {
+    this.links.set(link.id, PracticeLink.fromPersistence(link.toSnapshot()));
+  }
+  async listMyPractices(dentistId: string): Promise<MyPractice[]> {
+    return [...this.links.values()]
+      .filter((link) => link.dentistId === dentistId && link.approvalState !== "WITHDRAWN")
+      .map((link) => {
+        const location = this.locations.get(link.locationId)!;
+        const view = this.withOrganization(location);
+        return { ...view, link, isOwner: this.organizations.get(location.organizationId)!.ownerIds.includes(dentistId) };
+      });
+  }
+  async listRequestsForOwner(ownerId: string, state: PracticeApprovalState | undefined): Promise<PracticeRequestView[]> {
+    return [...this.links.values()]
+      .filter((link) => link.source !== "OWNED" && (state ? link.approvalState === state : link.approvalState !== "WITHDRAWN"))
+      .filter((link) => this.organizations.get(this.locations.get(link.locationId)!.organizationId)!.ownerIds.includes(ownerId))
+      .map((link) => ({ ...this.withOrganization(this.locations.get(link.locationId)!), link, dentist: this.person(link.dentistId) }));
+  }
+}
+
+/** Chairs kept in memory; reads the address data from the practices fake for the review list. */
+export class InMemoryChairsRepository implements ChairsRepository {
+  readonly chairs = new Map<string, ChairRecord>();
+  private next = 1;
+  constructor(private readonly practices: InMemoryPracticesRepository) {}
+
+  private copy(chair: ChairRecord): ChairRecord {
+    return { ...chair, listing: ChairListing.fromPersistence(chair.listing.toSnapshot()), rateVersions: chair.rateVersions.map((rate) => ({ ...rate })) };
+  }
+  async listForLocation(locationId: string) {
+    return [...this.chairs.values()].filter((chair) => chair.locationId === locationId).sort((a, b) => a.code.localeCompare(b.code)).map((chair) => this.copy(chair));
+  }
+  async findById(id: string) {
+    const chair = this.chairs.get(id);
+    return chair ? this.copy(chair) : null;
+  }
+  async codeTaken(locationId: string, code: string, exceptChairId: string | null) {
+    return [...this.chairs.values()].some((chair) => chair.locationId === locationId && chair.id !== exceptChairId && chair.code.toLowerCase() === code.toLowerCase());
+  }
+  async create(input: NewChair) {
+    const id = `chair-${this.next++}`;
+    const chair: ChairRecord = {
+      id, locationId: input.locationId, code: input.code, type: "STATION", createdAt: input.now, updatedAt: input.now,
+      listing: ChairListing.fromPersistence({ ...input.listing, id: `listing-${id}` }),
+      rateVersions: input.rates.map((rate, index) => ({ ...rate, id: `rate-${this.next++}-${index}`, active: true, currency: "EUR", effectiveFrom: input.now })),
+    };
+    this.chairs.set(id, chair);
+    return this.copy(chair);
+  }
+  async updateCode(chairId: string, code: string) {
+    this.chairs.get(chairId)!.code = code;
+  }
+  async saveListing(listing: ChairListing) {
+    const chair = [...this.chairs.values()].find((candidate) => candidate.listing.id === listing.id)!;
+    chair.listing = ChairListing.fromPersistence(listing.toSnapshot());
+  }
+  async addRateVersions(listingId: string, versions: (ChairRateInput & { active: boolean })[], _createdById: string, now: Date) {
+    const chair = [...this.chairs.values()].find((candidate) => candidate.listing.id === listingId)!;
+    for (const version of versions) chair.rateVersions.push({ ...version, id: `rate-${String(this.next++).padStart(6, "0")}`, currency: "EUR", effectiveFrom: now });
+  }
+  async delete(chairId: string) {
+    this.chairs.delete(chairId);
+  }
+  /** Approved usernames of clinic owners, for the public search. */
+  readonly hostUsernames = new Map<string, string>();
+
+  private async published(chair: ChairRecord, viewerId: string): Promise<PublishedChair | null> {
+    const location = await this.practices.findLocation(chair.locationId);
+    if (!location?.isApproved() || chair.listing.state !== "PUBLISHED") return null;
+    const owners = (await this.practices.findOrganization(location.organizationId))!.ownerIds;
+    return { chair: this.copy(chair), municipality: location.municipality, postalCode: location.postalCode, hostUsername: this.hostUsernames.get(owners[0] ?? "") ?? null, ownedBySearcher: owners.includes(viewerId) };
+  }
+  async searchPublished({ facilities, excludeOwnerId, limit }: PublishedChairQuery) {
+    const found: PublishedChair[] = [];
+    for (const chair of this.chairs.values()) {
+      const item = await this.published(chair, excludeOwnerId);
+      if (!item || item.ownedBySearcher) continue;
+      if (!facilities.every((code) => chair.listing.facilities.some((facility) => facility.code === code))) continue;
+      found.push(item);
+    }
+    return found.sort((a, b) => (b.chair.listing.publishedAt?.getTime() ?? 0) - (a.chair.listing.publishedAt?.getTime() ?? 0)).slice(0, limit);
+  }
+  async findPublished(id: string, viewerId: string) {
+    const chair = this.chairs.get(id);
+    return chair ? this.published(chair, viewerId) : null;
+  }
+  async listForReview({ state, toCheck, skip, take }: { state?: ChairListingState; toCheck?: boolean; skip: number; take: number }) {
+    const all = [...this.chairs.values()]
+      .filter((chair) => (toCheck ? chair.listing.needsCheck : !state || chair.listing.state === state))
+      .sort((a, b) => (a.listing.submittedAt?.getTime() ?? 0) - (b.listing.submittedAt?.getTime() ?? 0));
+    const items: ChairReviewItem[] = [];
+    for (const chair of all.slice(skip, skip + take)) {
+      const location = (await this.practices.findLocation(chair.locationId))!;
+      const organization = (await this.practices.findOrganization(location.organizationId))!;
+      items.push({
+        chair: this.copy(chair),
+        location,
+        organization: { id: organization.id, publicName: organization.publicName, legalName: organization.legalName },
+        owners: organization.ownerIds.map((id) => this.practices.people.get(id) ?? { id, firstName: null, lastName: null, name: id, email: `${id}@example.com` }),
+      });
+    }
+    return { items, total: all.length };
+  }
+}
+
+export class InMemoryUsernamesRepository implements UsernamesRepository {
+  readonly records = new Map<string, PublicUsername>();
+  /** Shown in the review list. */
+  readonly users = new Map<string, UsernameReviewItem["user"]>();
+
+  async findByUserId(userId: string) {
+    const record = this.records.get(userId);
+    return record ? PublicUsername.fromPersistence(record.toSnapshot()) : null;
+  }
+  async isTaken(normalized: string, exceptUserId: string) {
+    return [...this.records.values()].some((record) => {
+      const snapshot = record.toSnapshot();
+      return snapshot.userId !== exceptUserId && (snapshot.normalized === normalized || snapshot.approvedNormalized === normalized);
+    });
+  }
+  async save(record: PublicUsername) {
+    this.records.set(record.userId, PublicUsername.fromPersistence(record.toSnapshot()));
+  }
+  async listForReview({ state, skip, take }: { state?: UsernameState; skip: number; take: number }) {
+    const all = [...this.records.values()].filter((record) => !state || record.state === state).sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+    return {
+      items: all.slice(skip, skip + take).map((record) => ({
+        username: PublicUsername.fromPersistence(record.toSnapshot()),
+        user: this.users.get(record.userId) ?? { id: record.userId, firstName: null, lastName: null, name: record.userId, email: `${record.userId}@example.com`, accountType: "DENTIST" },
+      })),
+      total: all.length,
+    };
   }
 }

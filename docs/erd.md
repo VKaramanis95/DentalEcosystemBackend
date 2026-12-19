@@ -1,6 +1,6 @@
 # Entity relationship diagram
 
-Updated with every module. Current: Auth + Users + Professional licences + Dentist profiles.
+Updated with every module. Current: Auth + Users + Public usernames + Professional licences + Dentist profiles + Practices + Chairs.
 
 ```mermaid
 erDiagram
@@ -10,8 +10,19 @@ erDiagram
   User ||--o{ PlatformRoleAssignment : "holds staff role"
   User |o--o{ PlatformRoleAssignment : "assigned by"
   User ||--o| DentistProfile : "has"
+  Organization ||--o{ OrganizationMembership : "team"
+  User ||--o{ OrganizationMembership : "member of"
+  Organization ||--o{ Location : "addresses"
+  Location ||--o{ DentistLocation : "dentists practising"
+  User ||--o{ DentistLocation : "practises at"
   User ||--o{ ProfessionalLicence : "submits"
   User |o--o{ ProfessionalLicence : "reviews"
+  Location ||--o{ ChairResource : "chairs"
+  ChairResource ||--o| ChairListing : "listing"
+  ChairListing ||--o{ ChairListingFacility : "facilities"
+  ChairListing ||--o{ ChairRateVersion : "price history"
+  User |o--o{ ChairListing : "reviews"
+  User ||--o| PublicUsername : "is shown as"
 
   User {
     string id PK
@@ -27,6 +38,76 @@ erDiagram
     datetime closureRequestedAt
     datetime closedAt
     datetime anonymizedAt
+  }
+  Organization {
+    string id PK
+    OrganizationKind kind "CLINIC"
+    string publicName
+    string legalName "private"
+  }
+  OrganizationMembership {
+    string organizationId FK
+    string userId FK
+    OrganizationRole role "OWNER"
+    MembershipStatus status
+  }
+  Location {
+    string id PK
+    string organizationId FK
+    string addressLine1
+    string postalCode
+    string municipality
+    PremisesReviewState reviewState "PENDING | APPROVED | REJECTED"
+  }
+  DentistLocation {
+    string dentistId FK
+    string locationId FK
+    PracticeSource source "OWNED | HOST_ASSIGNMENT | CHAIR_RENTAL"
+    PracticeApprovalState approvalState
+  }
+  PublicUsername {
+    string userId PK "and FK to User"
+    string username "latest requested"
+    string normalized UK
+    UsernameState state "PENDING | APPROVED | REJECTED"
+    string approvedUsername "shown publicly"
+    string approvedNormalized UK
+    string rejectionReason
+  }
+  ChairResource {
+    string id PK
+    string locationId FK
+    string code "owner's name, unique per address"
+    ChairType type "STATION"
+  }
+  ChairListing {
+    string id PK
+    string resourceId FK "one listing per chair"
+    string description
+    string conditions
+    string exclusions
+    ChairListingState state "DRAFT | PENDING_REVIEW | PUBLISHED | REJECTED | UNPUBLISHED"
+    datetime submittedAt
+    string reviewedById FK "verification admin"
+    string rejectionReason
+    datetime publishedAt
+  }
+  ChairListingFacility {
+    string listingId FK
+    string code "SUCTION, PARKING, ..."
+    ChairFacilityAvailability availability "INCLUDED | EXTRA"
+    int extraPriceMinor "cents, EXTRA only"
+  }
+  ChairRateVersion {
+    string id PK
+    string listingId FK
+    ChairRateUnit unit "HOUR | DAY | CALENDAR_MONTH"
+    boolean active "false = unit removed"
+    int priceMinor "cents"
+    string currency "EUR"
+    int minimumUnits
+    boolean taxIncluded
+    datetime effectiveFrom
   }
   DentistProfile {
     string userId PK "and FK to User"

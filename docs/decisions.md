@@ -39,6 +39,19 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
   a super admin cannot remove their own SUPER_ADMIN role.
 - The first super admin is created with `npm run admin:create`.
 
+## Practices, premises and chairs (decided 19 Dec 2026, following the v2.5 specification)
+- Principle: everything can be prepared privately at once; an admin approval is needed only when something becomes public or involves money.
+- Only dentists with a VERIFIED licence can own a clinic, work at another practice or (later) list chairs.
+- A clinic is a business (`organizations`) with one or more addresses (`locations`); a dentist's right to practise at an address is a separate record (`dentist_locations`).
+- New or moved addresses need an admin premises approval (`verification.review`) before they are public. Name, label and phone changes do not.
+- Working at another dentist's practice: the dentist requests, the clinic owner approves or declines, and can later revoke.
+- Chairs (step B): listing only at first (no rental requests or payments); only owners of approved premises list chairs. Changed 19 Dec 2026: a verified owner publishes at once and staff check afterwards (mark checked or take down with a reason); phone numbers, emails, links and messenger names are refused in the texts.
+- A chair can be prepared as a private draft before its address is approved; it is published only with an APPROVED address, at least one price and a description (20+ characters).
+- Prices are per hour, day or calendar month, in whole euro cents, kept as versions; a price change applies at once and needs no new review. Content changes on a published listing keep it public and put it back on the staff check list.
+- Find a chair (19 Dec 2026): only verified dentists, signed in, see published chairs at approved addresses of other clinics; they see the municipality and the owner's approved username (anonymous without one), never the exact address, clinic or private names.
+- Public username (19 Dec 2026): any non-staff account may choose one (3–30 Latin letters/digits, single . _ -, not its real first/last name, no staff-like words, phone numbers or links); staff with verification.review approve it; the previously approved one stays visible while a change waits.
+- Facilities come from a fixed list (suction, sterilisation, X-ray, micromotor, assistant, parking …), each included or an extra with a fixed price.
+
 ## Pending approval
 - The account type cannot be changed after sign-up.
 - Password length 8–128; session 7 days, refreshed daily; verification link valid 24 hours.

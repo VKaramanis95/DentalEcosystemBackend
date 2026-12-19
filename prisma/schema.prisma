@@ -84,6 +84,14 @@ model User {
   licences           ProfessionalLicence[]    @relation("LicenceOwner")
   licencesReviewed   ProfessionalLicence[]    @relation("LicenceReviewer")
   dentistProfile     DentistProfile?
+  organizationsCreated   Organization[]           @relation("OrganizationCreator")
+  organizationMemberships OrganizationMembership[]
+  locationsReviewed      Location[]               @relation("LocationReviewer")
+  practiceLinks          DentistLocation[]        @relation("PracticeDentist")
+  practiceLinksDecided   DentistLocation[]        @relation("PracticeDecider")
+  chairListingsReviewed  ChairListing[]           @relation("ChairListingReviewer")
+  publicUsername         PublicUsername?          @relation("UsernameOwner")
+  usernamesReviewed      PublicUsername[]         @relation("UsernameReviewer")
 
   @@index([accountType, status])
   @@map("users")
@@ -164,6 +172,237 @@ model RateLimit {
   @@map("rate_limits")
 }
 
+// ── Clinics: business, premises and the dentists who practise there ────────────
+// Follows the specification (Organization, OrganizationMembership, Location, DentistLocation), simplified for step A:
+// one clinic kind, the owner as the only team role, no map point or market tables yet.
+
+enum OrganizationKind {
+  CLINIC
+}
+
+enum OrganizationRole {
+  OWNER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  REMOVED
+}
+
+/// Admin check of the right to practise at an address ("premises authority").
+enum PremisesReviewState {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// How a dentist came to practise at a location (provenance only; the approval state grants access).
+enum PracticeSource {
+  OWNED
+  HOST_ASSIGNMENT
+  CHAIR_RENTAL
+}
+
+enum PracticeApprovalState {
+  PENDING
+  APPROVED
+  DECLINED
+  REVOKED
+  WITHDRAWN
+}
+
+/// The business behind one or more practice premises.
+model Organization {
+  id          String                   @id @default(uuid())
+  kind        OrganizationKind         @default(CLINIC)
+  /// Name patients and colleagues see.
+  publicName  String
+  /// Registered legal name; private.
+  legalName   String?
+  /// Who created it; emptied if that account is deleted (the clinic and its other members stay).
+  createdById String?
+  createdBy   User?                    @relation("OrganizationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  memberships OrganizationMembership[]
+  locations   Location[]
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  @@map("organizations")
+}
+
+/// Team role of a user in an organization (management authority, not the right to see patients).
+model OrganizationMembership {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrganizationRole
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([organizationId, userId])
+  @@index([userId, status])
+  @@map("organization_memberships")
+}
+
+/// One practice address. Public only after an admin approves the premises; an address change sends it back for review.
+model Location {
+  id              String              @id @default(uuid())
+  organizationId  String
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Optional short label, e.g. "Κέντρο" when the clinic has several addresses.
+  label           String?
+  addressLine1    String
+  addressLine2    String?
+  postalCode      String
+  municipality    String
+  countryCode     String              @default("GR")
+  timezone        String              @default("Europe/Athens")
+  /// Practice phone shown to patients; optional.
+  phone           String?
+  reviewState     PremisesReviewState @default(PENDING)
+  submittedAt     DateTime            @default(now())
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      User?               @relation("LocationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  rejectionReason String?
+  practiceLinks   DentistLocation[]
+  chairs          ChairResource[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([reviewState, submittedAt])
+  @@index([postalCode])
+  @@map("locations")
+}
+
+/// A dentist's right to practise at a location: as owner, as an associate the owner accepted, or (later) by renting a chair.
+model DentistLocation {
+  id            String                @id @default(uuid())
+  dentistId     String
+  dentist       User                  @relation("PracticeDentist", fields: [dentistId], references: [id], onDelete: Cascade)
+  locationId    String
+  location      Location              @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  source        PracticeSource
+  approvalState PracticeApprovalState
+  requestedAt   DateTime              @default(now())
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedBy     User?                 @relation("PracticeDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@unique([dentistId, locationId])
+  @@index([locationId, approvalState])
+  @@map("dentist_locations")
+}
+
+// ── Rent a Chair, step B: the physical chair, its listing and its price history ───
+// Rental requests, quotes, payments and access grants come later.
+
+enum ChairType {
+  STATION
+}
+
+/// DRAFT → PENDING_REVIEW → PUBLISHED (staff approval) or REJECTED; the owner can unpublish.
+enum ChairListingState {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  UNPUBLISHED
+}
+
+enum ChairRateUnit {
+  HOUR
+  DAY
+  CALENDAR_MONTH
+}
+
+enum ChairFacilityAvailability {
+  INCLUDED
+  EXTRA
+}
+
+/// A physical treatment chair (station) at one practice address.
+model ChairResource {
+  id         String        @id @default(uuid())
+  locationId String
+  location   Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// The owner's name for the chair, unique within the address, e.g. "Έδρα 2".
+  code       String
+  type       ChairType     @default(STATION)
+  listing    ChairListing?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([locationId, code])
+  @@map("chair_resources")
+}
+
+/// The rental offer for one chair. Public only when PUBLISHED and its address is APPROVED.
+model ChairListing {
+  id              String                 @id @default(uuid())
+  resourceId      String                 @unique
+  resource        ChairResource          @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  description     String
+  /// Permitted use, cancellation, access, cleaning and handover terms.
+  conditions      String                 @default("")
+  /// What is explicitly not offered.
+  exclusions      String                 @default("")
+  state           ChairListingState      @default(DRAFT)
+  submittedAt     DateTime?
+  reviewedAt      DateTime?
+  reviewedById    String?
+  reviewedBy      User?                  @relation("ChairListingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  rejectionReason String?
+  publishedAt     DateTime?
+  facilities      ChairListingFacility[]
+  rates           ChairRateVersion[]
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([state, submittedAt])
+  @@map("chair_listings")
+}
+
+/// A standard facility (code list in src/models/chair.model.ts) included in the rent or charged as an extra.
+model ChairListingFacility {
+  id              String                    @id @default(uuid())
+  listingId       String
+  listing         ChairListing              @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  code            String
+  availability    ChairFacilityAvailability
+  /// Required for EXTRA: the fixed add-on price in cents, per rental unit.
+  extraPriceMinor Int?
+
+  @@unique([listingId, code])
+  @@map("chair_listing_facilities")
+}
+
+/// Price history: each change adds a version; the newest version per unit is the current price.
+/// `active = false` means that unit is no longer offered. An accepted rental (later) keeps its own snapshot.
+model ChairRateVersion {
+  id            String        @id @default(uuid())
+  listingId     String
+  listing       ChairListing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  unit          ChairRateUnit
+  active        Boolean       @default(true)
+  priceMinor    Int
+  currency      String        @default("EUR")
+  /// Minimum rental, in units (e.g. 2 hours).
+  minimumUnits  Int           @default(1)
+  taxIncluded   Boolean       @default(true)
+  effectiveFrom DateTime      @default(now())
+  createdById   String?
+  createdAt     DateTime      @default(now())
+
+  @@index([listingId, unit, effectiveFrom])
+  @@map("chair_rate_versions")
+}
+
 /// Main specialty a dentist shows on their profile (and later in the "find a dentist" search).
 enum DentalSpecialty {
   GENERAL
@@ -237,4 +476,33 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+// ── Public username (Marketplace, Rent a Chair): shown instead of the private name; staff approve it ───
+
+enum UsernameState {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// One row per user. `username` is the latest requested name; `approvedUsername` is the one shown publicly
+/// (kept while a change waits for review). Both normalized forms are unique across all users.
+model PublicUsername {
+  userId             String        @id
+  user               User          @relation("UsernameOwner", fields: [userId], references: [id], onDelete: Cascade)
+  username           String
+  normalized         String        @unique
+  state              UsernameState @default(PENDING)
+  submittedAt        DateTime      @default(now())
+  reviewedAt         DateTime?
+  reviewedById       String?
+  reviewedBy         User?         @relation("UsernameReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  rejectionReason    String?
+  approvedUsername   String?
+  approvedNormalized String?       @unique
+  updatedAt          DateTime      @updatedAt
+
+  @@index([state, submittedAt])
+  @@map("public_usernames")
 }

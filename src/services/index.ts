@@ -3,6 +3,9 @@ import { runInTransaction } from "@/lib/transaction";
 import { PrismaAuditRepository } from "@/repositories/audit.repository";
 import { PrismaDentistProfilesRepository } from "@/repositories/dentist-profiles.repository";
 import { PrismaLicencesRepository } from "@/repositories/licences.repository";
+import { PrismaChairsRepository } from "@/repositories/chairs.repository";
+import { PrismaUsernamesRepository } from "@/repositories/usernames.repository";
+import { PrismaPracticesRepository } from "@/repositories/practices.repository";
 import { PrismaSessionsRepository } from "@/repositories/sessions.repository";
 import { PrismaStaffRolesRepository } from "@/repositories/staff-roles.repository";
 import { PrismaUsersRepository } from "@/repositories/users.repository";
@@ -10,6 +13,9 @@ import { AdminUsersService } from "./admin-users.service";
 import { AuditService } from "./audit.service";
 import { DentistProfilesService } from "./dentist-profiles.service";
 import { LicencesService } from "./licences.service";
+import { ChairsService } from "./chairs.service";
+import { UsernamesService } from "./usernames.service";
+import { PracticesService } from "./practices.service";
 import { UsersService } from "./users.service";
 
 /**
@@ -45,6 +51,25 @@ export const licencesService = new LicencesService({
 
 export const dentistProfilesService = new DentistProfilesService({
   profiles: new PrismaDentistProfilesRepository(),
+  audit: auditService,
+  runInTransaction: transaction,
+});
+
+export const practicesService = new PracticesService({
+  practices: new PrismaPracticesRepository(),
+  audit: auditService,
+  runInTransaction: transaction,
+});
+
+export const chairsService = new ChairsService({
+  chairs: new PrismaChairsRepository(),
+  practices: new PrismaPracticesRepository(),
+  audit: auditService,
+  runInTransaction: transaction,
+});
+
+export const usernamesService = new UsernamesService({
+  usernames: new PrismaUsernamesRepository(),
   audit: auditService,
   runInTransaction: transaction,
 });
