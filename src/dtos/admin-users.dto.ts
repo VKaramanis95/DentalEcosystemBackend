@@ -32,6 +32,8 @@ export const StaffRoleRequest = z.object({ role: z.enum(PLATFORM_ROLES) });
 export const AdminUserResponse = z.object({
   id: z.string(),
   name: z.string(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
   email: z.email(),
   emailVerified: z.boolean(),
   accountType: z.enum(ACCOUNT_TYPES).nullable(),
@@ -52,6 +54,8 @@ export function toAdminUserResponse(user: User): AdminUserResponse {
   return {
     id: user.id,
     name: user.name,
+    firstName: user.firstName,
+    lastName: user.lastName,
     email: user.email,
     emailVerified: user.emailVerified,
     accountType: user.accountType,

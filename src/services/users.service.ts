@@ -1,8 +1,8 @@
 import type { DbClient } from "@/lib/transaction";
 import type { RequestMeta } from "@/lib/request-meta";
 import { AUDIT_ACTIONS, type AuditRecorder } from "@/types/audit.types";
-import { AccountTypeInput } from "@/dtos/users.dto";
-import { InvalidAccountTypeError, UserNotFoundError } from "@/errors/users.errors";
+import { AccountTypeInput, SignUpNamesInput } from "@/dtos/users.dto";
+import { InvalidAccountTypeError, InvalidNameError, UserNotFoundError } from "@/errors/users.errors";
 import { User, type AccountType, type NewUserState } from "@/models/user.model";
 import type { UsersRepository } from "@/repositories/users.repository";
 
@@ -18,6 +18,8 @@ export interface UsersServiceDeps {
   audit: AuditRecorder;
   runInTransaction: TransactionRunner;
   clock?: Clock;
+  /** New accounts start PENDING until their email is confirmed (true) or ACTIVE straight away (false). Default true. */
+  requireEmailVerification?: boolean;
 }
 
 const systemClock: Clock = { now: () => new Date() };
@@ -42,7 +44,31 @@ export class UsersService {
     if (!parsed.success) {
       throw new InvalidAccountTypeError();
     }
-    return { accountType: parsed.data, ...User.initialStateFor(parsed.data) };
+    return {
+      accountType: parsed.data,
+      ...User.initialStateFor(parsed.data, { requireEmailVerification: this.deps.requireEmailVerification ?? true }),
+    };
+  }
+
+  /**
+   * Everything the server sets on a new account at sign-up: validated account type and names,
+   * `name` rebuilt as "First Last", and the starting status / licence review.
+   */
+  prepareSignUp(input: { accountType: unknown; firstName: unknown; lastName: unknown }): NewUserState & {
+    accountType: AccountType;
+    firstName: string;
+    lastName: string;
+    name: string;
+  } {
+    const initial = this.initialStateForSignUp(input.accountType);
+    const names = SignUpNamesInput.safeParse({ firstName: input.firstName, lastName: input.lastName });
+    if (!names.success) {
+      throw new InvalidNameError(
+        names.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      );
+    }
+    const { firstName, lastName } = names.data;
+    return { ...initial, firstName, lastName, name: User.fullName(firstName, lastName) };
   }
 
   async recordSignUp(userId: string, accountType: unknown, meta: Partial<RequestMeta> = {}): Promise<void> {
@@ -105,6 +131,39 @@ export class UsersService {
         tx,
       );
       return user;
+    });
+  }
+
+  /**
+   * Whether a password-reset email may be sent: only to accounts that can still sign in.
+   * Suspended, closed and anonymized accounts get nothing (the response to the caller stays the same).
+   */
+  async shouldSendPasswordReset(userId: string): Promise<boolean> {
+    const user = await this.deps.users.findById(userId);
+    return user?.canSignIn() ?? false;
+  }
+
+  /** Called after the user set a new password with a reset link (Better Auth has already ended all their sessions). */
+  async onPasswordReset(userId: string, meta: Partial<RequestMeta> = {}): Promise<void> {
+    await this.deps.audit.record({
+      action: AUDIT_ACTIONS.passwordReset,
+      entityType: "user",
+      entityId: userId,
+      actorUserId: userId,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+  }
+
+  /** Called after a signed-in user changed their password (all their other sessions have already ended). */
+  async onPasswordChanged(userId: string, meta: Partial<RequestMeta> = {}): Promise<void> {
+    await this.deps.audit.record({
+      action: AUDIT_ACTIONS.passwordChanged,
+      entityType: "user",
+      entityId: userId,
+      actorUserId: userId,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
     });
   }
 

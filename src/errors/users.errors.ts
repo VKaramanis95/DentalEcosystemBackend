@@ -80,6 +80,13 @@ export class CannotChangeVerificationError extends ValidationError {
   }
 }
 
+/** First or last name missing or too long at sign-up (400). */
+export class InvalidNameError extends AppError {
+  constructor(details?: Array<{ path: string; message: string }>) {
+    super("INVALID_NAME", "First name and last name are required (up to 80 characters each).", 400, details);
+  }
+}
+
 export class InvalidAccountTypeError extends BusinessRuleError {
   constructor() {
     super("INVALID_ACCOUNT_TYPE", "The account type is not valid.");

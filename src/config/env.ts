@@ -37,6 +37,15 @@ const EnvSchema = z.object({
    */
   MAIL_DRIVER: z.enum(["log"]).default("log"),
   MAIL_FROM: z.string().default("Dental Ecosystem <no-reply@localhost>"),
+
+  /**
+   * "true": new accounts start PENDING (limited access) and get a confirmation email; the link makes them ACTIVE.
+   * "false" (default for now): new accounts start ACTIVE with full access and no confirmation email is sent.
+   */
+  REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
+
+  /** Swagger page at /api/docs. Default: on in development and test, off in production. Set "true" or "false" to override. */
+  API_DOCS_ENABLED: z.enum(["true", "false"]).optional(),
 }).superRefine((value, ctx) => {
   if (value.NODE_ENV === "production" && value.MAIL_DRIVER === "log") {
     ctx.addIssue({
@@ -64,3 +73,9 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
 }
 
 export const env: Env = parseEnv(process.env);
+
+/** Whether the Swagger page (/api/docs) is served. */
+export function apiDocsEnabled(config: Pick<Env, "API_DOCS_ENABLED" | "NODE_ENV"> = env): boolean {
+  if (config.API_DOCS_ENABLED !== undefined) return config.API_DOCS_ENABLED === "true";
+  return config.NODE_ENV !== "production";
+}

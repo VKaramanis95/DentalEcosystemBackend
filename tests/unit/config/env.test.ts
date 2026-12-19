@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEnv } from "@/config/env";
+import { apiDocsEnabled, parseEnv } from "@/config/env";
 
 const valid = {
   NODE_ENV: "development",
@@ -14,6 +14,7 @@ describe("parseEnv", () => {
     const env = parseEnv(valid);
     expect(env.CORS_ORIGINS).toEqual(["http://localhost:3000", "https://www.example.gr"]);
     expect(env.MAIL_DRIVER).toBe("log");
+    expect(env.REQUIRE_EMAIL_VERIFICATION).toBe("false");
   });
 
   it("rejects a short auth secret", () => {
@@ -22,5 +23,12 @@ describe("parseEnv", () => {
 
   it("rejects the log mail driver and a non-https URL in production", () => {
     expect(() => parseEnv({ ...valid, NODE_ENV: "production" })).toThrow(/MAIL_DRIVER[\s\S]*BETTER_AUTH_URL|BETTER_AUTH_URL[\s\S]*MAIL_DRIVER/);
+  });
+
+  it("turns the Swagger page on in development and off in production unless overridden", () => {
+    expect(apiDocsEnabled({ NODE_ENV: "development", API_DOCS_ENABLED: undefined })).toBe(true);
+    expect(apiDocsEnabled({ NODE_ENV: "production", API_DOCS_ENABLED: undefined })).toBe(false);
+    expect(apiDocsEnabled({ NODE_ENV: "production", API_DOCS_ENABLED: "true" })).toBe(true);
+    expect(apiDocsEnabled({ NODE_ENV: "development", API_DOCS_ENABLED: "false" })).toBe(false);
   });
 });

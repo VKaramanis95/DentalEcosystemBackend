@@ -1,7 +1,8 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { bearer } from "better-auth/plugins/bearer";
+import { openAPI } from "better-auth/plugins/open-api";
 import { AppError } from "@/errors/app.errors";
 import { prisma } from "@/lib/db";
 import { env } from "@/config/env";
@@ -40,12 +41,18 @@ function sendInBackground(kind: string, send: () => Promise<void>): void {
   send().catch((error: unknown) => logger.error("auth.email_failed", { kind, error }));
 }
 
+/** How long a password-reset link stays valid. */
+const RESET_PASSWORD_LINK_SECONDS = 60 * 60;
+
 /** Auth rate limits (requests per window, per IP). Values to be confirmed – see docs/modules/auth.md. */
 const AUTH_RATE_LIMITS = {
   default: { window: 60, max: 100 },
   "/sign-in/email": { window: 60, max: 5 },
   "/sign-up/email": { window: 60, max: 3 },
   "/request-password-reset": { window: 300, max: 3 },
+  "/reset-password": { window: 300, max: 10 },
+  // Asks for the current password, so it is limited like sign-in.
+  "/change-password": { window: 300, max: 5 },
   "/send-verification-email": { window: 300, max: 3 },
 } as const;
 
@@ -59,12 +66,16 @@ export const auth = betterAuth({
 
   // Profile changes, email changes and account deletion go through our own modules
   // (profiles, status lifecycle with closure/anonymization), never through Better Auth.
-  disabledPaths: ["/update-user", "/change-email", "/delete-user"],
+  // The OpenAPI description is read in code for /api/docs, never through its own public URL.
+  disabledPaths: ["/update-user", "/change-email", "/delete-user", "/open-api/generate-schema"],
 
   user: {
     additionalFields: {
       // Required at sign-up by the create hook below; null only for staff accounts created by scripts/create-super-admin.ts.
       accountType: { type: [...ACCOUNT_TYPES], required: false, input: true },
+      // Required at sign-up by the create hook below; `name` is rebuilt from them.
+      firstName: { type: "string", required: false, input: true },
+      lastName: { type: "string", required: false, input: true },
       status: { type: [...USER_STATUSES], required: false, input: false, defaultValue: "PENDING" },
       verificationStatus: { type: [...VERIFICATION_STATUSES], required: false, input: false, defaultValue: "NOT_REQUIRED" },
       lastLoginAt: { type: "date", required: false, input: false },
@@ -79,14 +90,30 @@ export const auth = betterAuth({
     autoSignIn: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
+    // The reset link works once and for 1 hour. Setting a new password ends every session of the user.
+    resetPasswordTokenExpiresIn: RESET_PASSWORD_LINK_SECONDS,
     revokeSessionsOnPasswordReset: true,
+    // The caller always gets the same answer; accounts that cannot sign in simply get no email.
     sendResetPassword: async ({ user, url }) => {
-      sendInBackground("reset_password", () => mailer.send(resetPasswordEmail(user.email, user.name, url)));
+      sendInBackground("reset_password", async () => {
+        if (!(await usersService.shouldSendPasswordReset(user.id))) {
+          logger.info("auth.reset_password_skipped", { userId: user.id });
+          return;
+        }
+        await mailer.send(resetPasswordEmail(user.email, user.name, url, RESET_PASSWORD_LINK_SECONDS / 60));
+      });
+    },
+    // The password is already changed at this point, so an audit failure is logged instead of failing the request.
+    onPasswordReset: async ({ user }, request) => {
+      await usersService
+        .onPasswordReset(user.id, metaFromHeaders(request?.headers))
+        .catch((error: unknown) => logger.error("auth.password_reset_audit_failed", { userId: user.id, error }));
     },
   },
 
   emailVerification: {
-    sendOnSignUp: true,
+    // Off while REQUIRE_EMAIL_VERIFICATION=false; the resend endpoint still works for anyone who wants to confirm.
+    sendOnSignUp: env.REQUIRE_EMAIL_VERIFICATION === "true",
     // Confirming the email moves PENDING -> ACTIVE (afterEmailVerification); the existing session keeps working.
     autoSignInAfterVerification: false,
     expiresIn: 60 * 60 * 24,
@@ -101,10 +128,12 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // Validates the chosen account type and sets the server-owned fields.
+        // Validates account type, first and last name; sets `name` and the server-owned fields.
         before: async (user) => {
-          const initial = await callUsersService(() => usersService.initialStateForSignUp(user.accountType));
-          return { data: { ...user, ...initial } };
+          const prepared = await callUsersService(() =>
+            usersService.prepareSignUp({ accountType: user.accountType, firstName: user.firstName, lastName: user.lastName }),
+          );
+          return { data: { ...user, ...prepared } };
         },
         after: async (user, context) => {
           await callUsersService(() =>
@@ -142,6 +171,8 @@ export const auth = betterAuth({
       "/sign-in/email": AUTH_RATE_LIMITS["/sign-in/email"],
       "/sign-up/email": AUTH_RATE_LIMITS["/sign-up/email"],
       "/request-password-reset": AUTH_RATE_LIMITS["/request-password-reset"],
+      "/reset-password": AUTH_RATE_LIMITS["/reset-password"],
+      "/change-password": AUTH_RATE_LIMITS["/change-password"],
       "/send-verification-email": AUTH_RATE_LIMITS["/send-verification-email"],
     },
   },
@@ -152,7 +183,21 @@ export const auth = betterAuth({
     database: { generateId: "uuid" },
   },
 
-  plugins: [bearer()],
+  hooks: {
+    // A successful password change (signed in, current password checked) is written to the audit log.
+    // The password is already changed at this point, so an audit failure is logged instead of failing the request.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/change-password") return;
+      const returned = ctx.context.returned as { user?: { id?: unknown } } | undefined;
+      if (!returned || isAPIError(returned) || typeof returned.user?.id !== "string") return;
+      const userId = returned.user.id;
+      await usersService
+        .onPasswordChanged(userId, metaFromHeaders(ctx.headers))
+        .catch((error: unknown) => logger.error("auth.password_changed_audit_failed", { userId, error }));
+    }),
+  },
+
+  plugins: [bearer(), openAPI({ disableDefaultReference: true })],
 });
 
 export type Auth = typeof auth;

@@ -60,6 +60,7 @@ dental-ecosystem-api/                 # BACKEND PROJECT (the frontend is a separ
 │
 ├── pages/api/                        # ROUTES ONLY: map URL + HTTP method -> controller. No logic.
 │   ├── auth/[...all].ts              # Better Auth endpoints
+│   ├── docs/                         # Swagger: /api/docs, /api/docs/openapi.json, /api/docs/assets/*
 │   └── v1/
 │       ├── health.ts
 │       └── users/
@@ -69,6 +70,7 @@ dental-ecosystem-api/                 # BACKEND PROJECT (the frontend is a separ
 │
 ├── src/
 │   ├── controllers/                  # validate input (DTO), identify the user, call a service, send the response DTO
+│   │   ├── docs.controller.ts        # Swagger page and OpenAPI document
 │   │   ├── health.controller.ts
 │   │   ├── users.controller.ts       # the signed-in user's own account
 │   │   └── admin-users.controller.ts # staff actions on user accounts
@@ -108,6 +110,7 @@ dental-ecosystem-api/                 # BACKEND PROJECT (the frontend is a separ
 │   │   ├── mailer.ts
 │   │   ├── auth-emails.ts
 │   │   ├── request-meta.ts           # IP / user agent for audit records
+│   │   ├── openapi.ts                # OpenAPI document for Swagger (from the Zod DTOs)
 │   │   └── pagination.ts
 │   ├── types/                        # shared types (e.g. audit.types.ts)
 │   └── generated/prisma/             # generated Prisma client (git-ignored, never edit)
@@ -285,7 +288,9 @@ Auth, Users and Profiles (including the status lifecycle), Dentists, Dental Tech
 - Standard success shape: `{ data, meta? }`. Standard error shape: `{ error: { code, message, details? } }`.
 - Pagination, filtering and sorting on list endpoints (`page`, `limit`, `sort`, typed filters).
 - Validate every input. Never return Prisma objects directly – map them to response DTOs.
-- Document every endpoint in OpenAPI and keep the docs in sync with the Zod schemas.
+- Document every endpoint in OpenAPI: add each new `pages/api/v1` route to `V1_PATHS` in `src/lib/openapi.ts`,
+  using the same Zod DTOs as the controller. A unit test fails if a route file is missing from the docs.
+  Swagger is served at `/api/docs` (on in development, off in production unless `API_DOCS_ENABLED=true`).
 
 ## 9. TypeScript
 

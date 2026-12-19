@@ -16,8 +16,13 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
 - Licence verification (NOT_REQUIRED / PENDING / VERIFIED / REJECTED) applies only to dentists and dental technicians.
 - Dental Services "verified" status comes from reviews, not licence checks.
 
+- Every account has a first name and a last name (decided 18 Dec 2026); `name` is "First Last".
+
 ## Sign-in and status (NestJS rule, confirmed 17 Dec 2026)
-- New accounts start PENDING and are signed in straight after registering.
+- New accounts are signed in straight after registering.
+- Email confirmation at sign-up is switched by `REQUIRE_EMAIL_VERIFICATION` (decided 18 Dec 2026: **off for now**).
+  Off: new accounts start ACTIVE with full access and no email is sent. On (later): new accounts start PENDING
+  (limited access) and get a confirmation email; confirming makes them ACTIVE.
 - PENDING and RESTRICTED users can sign in with limited access: only endpoints that allow it (e.g. `/users/me`).
 - SUSPENDED, CLOSURE_PENDING, CLOSED and ANONYMIZED cannot sign in; their sessions are revoked when the status is set.
 - Confirming the email moves PENDING to ACTIVE.

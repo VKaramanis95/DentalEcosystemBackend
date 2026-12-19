@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { InvalidAccountTypeError, UserCannotSignInError, UserNotFoundError } from "@/errors/users.errors";
+import { InvalidAccountTypeError, InvalidNameError, UserCannotSignInError, UserNotFoundError } from "@/errors/users.errors";
 import { UsersService } from "@/services/users.service";
 import { FakeAudit, InMemoryUsersRepository, fakeTransactionRunner } from "../../helpers/fakes";
 import { buildUser } from "../../helpers/users";
@@ -28,8 +28,48 @@ describe("UsersService", () => {
       });
     });
 
+    it("starts ACTIVE when the service is set to not require email confirmation", () => {
+      const relaxed = new UsersService({
+        users: repo,
+        audit,
+        runInTransaction: tx.run,
+        requireEmailVerification: false,
+      });
+      expect(relaxed.initialStateForSignUp("PATIENT").status).toBe("ACTIVE");
+    });
+
     it.each(["SUPER_ADMIN", "", null, undefined, 42, "dentist"])("rejects an invalid account type (%s)", (value) => {
       expect(() => service.initialStateForSignUp(value)).toThrow(InvalidAccountTypeError);
+    });
+  });
+
+  describe("prepareSignUp", () => {
+    it("builds name from first and last name, trimming extra spaces", () => {
+      const result = service.prepareSignUp({ accountType: "PATIENT", firstName: "  Maria  ", lastName: "Papa   Dopoulou " });
+      expect(result).toMatchObject({
+        accountType: "PATIENT",
+        firstName: "Maria",
+        lastName: "Papa Dopoulou",
+        name: "Maria Papa Dopoulou",
+        status: "PENDING",
+      });
+    });
+
+    it.each([
+      [undefined, "Papadopoulou"],
+      ["Maria", undefined],
+      ["   ", "Papadopoulou"],
+      ["Maria", ""],
+      ["x".repeat(81), "Papadopoulou"],
+      [42, "Papadopoulou"],
+    ])("rejects first name %s / last name %s", (firstName, lastName) => {
+      expect(() => service.prepareSignUp({ accountType: "PATIENT", firstName, lastName })).toThrow(InvalidNameError);
+    });
+
+    it("still rejects an invalid account type", () => {
+      expect(() => service.prepareSignUp({ accountType: "SUPER_ADMIN", firstName: "A", lastName: "B" })).toThrow(
+        InvalidAccountTypeError,
+      );
     });
   });
 
@@ -98,6 +138,45 @@ describe("UsersService", () => {
       repo.add(buildUser({ status: "SUSPENDED" }));
       await expect(service.loadSignedInUser(buildUser().id)).rejects.toBeInstanceOf(UserCannotSignInError);
     });
+  });
+
+  describe("password reset", () => {
+    it.each(["ACTIVE", "PENDING", "RESTRICTED"] as const)("sends the reset email to a %s user", async (status) => {
+      repo.add(buildUser({ status }));
+      await expect(service.shouldSendPasswordReset(buildUser().id)).resolves.toBe(true);
+    });
+
+    it.each(["SUSPENDED", "CLOSURE_PENDING", "CLOSED", "ANONYMIZED"] as const)(
+      "sends no reset email to a %s user",
+      async (status) => {
+        repo.add(buildUser({ status }));
+        await expect(service.shouldSendPasswordReset(buildUser().id)).resolves.toBe(false);
+      },
+    );
+
+    it("sends no reset email for an unknown user", async () => {
+      await expect(service.shouldSendPasswordReset("missing")).resolves.toBe(false);
+    });
+
+    it("records the password reset in the audit log", async () => {
+      await service.onPasswordReset("user-1", { ipAddress: "10.0.0.1", userAgent: "test" });
+      expect(audit.entries).toEqual([
+        expect.objectContaining({
+          action: "auth.password_reset",
+          entityType: "user",
+          entityId: "user-1",
+          actorUserId: "user-1",
+          ipAddress: "10.0.0.1",
+        }),
+      ]);
+    });
+  });
+
+  it("records a password change in the audit log", async () => {
+    await service.onPasswordChanged("user-1", { ipAddress: "10.0.0.2" });
+    expect(audit.entries).toEqual([
+      expect.objectContaining({ action: "auth.password_changed", entityId: "user-1", actorUserId: "user-1", ipAddress: "10.0.0.2" }),
+    ]);
   });
 
   it("getMe throws 404 for an unknown user", async () => {

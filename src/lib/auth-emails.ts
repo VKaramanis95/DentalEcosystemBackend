@@ -20,7 +20,7 @@ export function verificationEmail(to: string, name: string, url: string): MailMe
   };
 }
 
-export function resetPasswordEmail(to: string, name: string, url: string): MailMessage {
+export function resetPasswordEmail(to: string, name: string, url: string, validMinutes: number): MailMessage {
   return {
     to,
     subject: "Reset your password",
@@ -29,6 +29,8 @@ export function resetPasswordEmail(to: string, name: string, url: string): MailM
       "",
       "Use this link to choose a new password:",
       url,
+      "",
+      `The link works once and expires in ${validMinutes} minutes. After you change your password you will be signed out on all devices.`,
       "",
       "If you did not ask for a password reset, you can ignore this email. Your password will not change.",
     ].join("\n"),

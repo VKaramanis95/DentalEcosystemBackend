@@ -15,6 +15,8 @@ async function main(): Promise<void> {
   const email = process.env.SEED_ADMIN_EMAIL?.toLowerCase().trim();
   const password = process.env.SEED_ADMIN_PASSWORD;
   const name = process.env.SEED_ADMIN_NAME?.trim() || "Super Admin";
+  const [firstName, ...rest] = name.split(/\s+/);
+  const lastName = rest.join(" ") || "Admin";
   if (!email || !password) {
     throw new Error("Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD.");
   }
@@ -29,7 +31,7 @@ async function main(): Promise<void> {
     const user = await tx.user.upsert({
       where: { email },
       update: {},
-      create: { name, email, emailVerified: true, status: "ACTIVE" },
+      create: { name, firstName, lastName, email, emailVerified: true, status: "ACTIVE" },
     });
 
     const credential = await tx.account.findFirst({ where: { userId: user.id, providerId: "credential" } });

@@ -4,7 +4,7 @@
 
 | Rule | Where |
 |---|---|
-| New users start PENDING; dentists/technicians get licence review PENDING | `User.initialStateFor` |
+| New users start ACTIVE, or PENDING when `REQUIRE_EMAIL_VERIFICATION=true`; dentists/technicians get licence review PENDING | `User.initialStateFor` |
 | Sign-up needs a valid account type; clients cannot set status or verification | `UsersService.initialStateForSignUp`, `input: false` fields |
 | PENDING, ACTIVE, RESTRICTED may sign in; others cannot | `User.canSignIn` / `assertCanSignIn` (session hook + every request) |
 | PENDING and RESTRICTED only reach endpoints with `allowLimitedAccess` | `requireAuth` (`src/middleware/require-auth.ts`) |
@@ -19,13 +19,15 @@
 
 ## Endpoints
 
+All endpoints can be tried in Swagger at **http://localhost:4000/api/docs** (development; set `API_DOCS_ENABLED=true` elsewhere).
+
 Better Auth (`/api/auth/*`) uses its own response format; `/api/v1/*` uses ours (`{ data, meta? }` / `{ error: { code, message, details? } }`).
 
 ### Everyone
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| POST | `/api/auth/sign-up/email` | `name, email, password, accountType, callbackURL?` | Creates a PENDING user, signs them in, sends the confirmation email. |
+| POST | `/api/auth/sign-up/email` | `firstName, lastName, name, email, password, accountType, callbackURL?` | Creates the user and signs them in. ACTIVE straight away, or PENDING + confirmation email when `REQUIRE_EMAIL_VERIFICATION=true`. |
 | POST | `/api/auth/sign-in/email` | `email, password, rememberMe?` | Website: session cookie. Flutter/admin panel: `set-auth-token` response header. |
 | POST | `/api/auth/sign-out` | – | Ends the current session. |
 | GET | `/api/auth/verify-email?token=…&callbackURL=…` | – | Link in the email. PENDING → ACTIVE. |
@@ -35,11 +37,17 @@ Better Auth (`/api/auth/*`) uses its own response format; `/api/v1/*` uses ours 
 | POST | `/api/auth/revoke-session` | `token` | Log out one device. |
 | POST | `/api/auth/revoke-other-sessions` | – | Log out other devices. |
 | POST | `/api/auth/revoke-sessions` | – | Log out everywhere (NestJS `logout-all`). |
-| POST | `/api/auth/request-password-reset` | `email, redirectTo` | Does not reveal whether the email exists. |
-| POST | `/api/auth/reset-password` | `newPassword, token` | Revokes all sessions. |
+| POST | `/api/auth/request-password-reset` | `email, redirectTo` | Always answers `{ status: true }`, so it does not reveal whether the email exists. Accounts that cannot sign in (suspended, closed, anonymized) get no email. 3 requests per 5 minutes. |
+| GET | `/api/auth/reset-password/{token}?callbackURL=` | – | The link in the email. Redirects to `callbackURL?token=...`, or `callbackURL?error=INVALID_TOKEN` when the link is wrong or expired. `callbackURL` must be on a trusted origin (`CORS_ORIGINS`). |
+| POST | `/api/auth/reset-password` | `newPassword, token` | The link works once, for 1 hour. Ends all sessions of the user and writes `auth.password_reset` to the audit log. Errors: `INVALID_TOKEN`, `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`. |
+| POST | `/api/auth/change-password` | `currentPassword, newPassword, revokeOtherSessions` | Signed in only. The website sends `revokeOtherSessions: true`: every other session ends and this device gets a new session token (`set-auth-token` header and `token` in the body). Writes `auth.password_changed` to the audit log. 5 attempts per 5 minutes. Errors: `INVALID_PASSWORD` (wrong current password), `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, 401 when not signed in. |
 | POST | `/api/auth/change-password` | `currentPassword, newPassword, revokeOtherSessions?` | |
 | GET | `/api/v1/users/me` | – | Who is signed in: account type, status, `limitedAccess`, verification, `staffRoles`, `permissions`. Works with limited access. |
 | GET | `/api/v1/health` | – | `{ data: { status: "ok" } }` |
+
+`firstName` and `lastName` are required (1–80 characters each, extra spaces removed). `name` must still be sent
+(Better Auth requires it) but the server always rebuilds it as "firstName lastName". It is stored for Better Auth and
+email greetings only and is not returned by `/api/v1` responses. Missing names: `400 INVALID_NAME`.
 
 `accountType`: `PATIENT` · `DENTIST` · `DENTAL_TECHNICIAN` (includes labs) · `DENTAL_SERVICES` · `DENTAL_BUSINESS`
 

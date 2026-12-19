@@ -19,6 +19,8 @@ export interface UsersRepository {
 const USER_SELECT = {
   id: true,
   name: true,
+  firstName: true,
+  lastName: true,
   email: true,
   emailVerified: true,
   image: true,

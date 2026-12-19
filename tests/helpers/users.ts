@@ -7,6 +7,8 @@ export function buildUser(overrides: Partial<UserProps> = {}): User {
   return User.fromPersistence({
     id: "11111111-1111-4111-8111-111111111111",
     name: "Maria Papadopoulou",
+    firstName: "Maria",
+    lastName: "Papadopoulou",
     email: "maria@example.com",
     emailVerified: true,
     image: null,

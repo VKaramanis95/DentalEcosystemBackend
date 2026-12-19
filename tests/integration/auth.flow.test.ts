@@ -9,6 +9,7 @@ const { prisma } = await import("@/lib/db");
 const { usersService, adminUsersService } = await import("@/services");
 
 const DOMAIN = "@auth-flow.test.local";
+const startStatus = process.env.REQUIRE_EMAIL_VERIFICATION === "true" ? "PENDING" : "ACTIVE";
 const password = "correct-horse-battery-staple";
 const email = (name: string): string => `${name}${DOMAIN}`;
 
@@ -27,7 +28,7 @@ async function sessionFor(token: string | null) {
 /** Same steps as scripts/create-super-admin.ts. */
 async function createSuperAdmin(address: string): Promise<string> {
   const context = await auth.$context;
-  const user = await prisma.user.create({ data: { name: "Super Admin", email: address, emailVerified: true, status: "ACTIVE" } });
+  const user = await prisma.user.create({ data: { name: "Super Admin", firstName: "Super", lastName: "Admin", email: address, emailVerified: true, status: "ACTIVE" } });
   await prisma.account.create({
     data: {
       id: crypto.randomUUID(),
@@ -55,13 +56,15 @@ describe("auth flow", () => {
     await prisma.$disconnect();
   });
 
-  it("registers a PENDING patient, signs them in straight away and ignores server-owned fields", async () => {
+  it("registers a patient (PENDING or ACTIVE per REQUIRE_EMAIL_VERIFICATION), signs them in and ignores server-owned fields", async () => {
     const response = await signUp({
-      name: "Patient One",
+      name: "ignored by the server",
+      firstName: "Patient",
+      lastName: "One",
       email: email("patient1"),
       password,
       accountType: "PATIENT",
-      status: "ACTIVE",
+      status: "SUSPENDED",
       verificationStatus: "VERIFIED",
     });
     expect(response.status).toBe(200);
@@ -69,7 +72,10 @@ describe("auth flow", () => {
 
     const user = await prisma.user.findUniqueOrThrow({ where: { email: email("patient1") } });
     expect(user.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(user.status).toBe("PENDING");
+    expect(user.status).toBe(startStatus);
+    expect(user.firstName).toBe("Patient");
+    expect(user.lastName).toBe("One");
+    expect(user.name).toBe("Patient One");
     expect(user.verificationStatus).toBe("NOT_REQUIRED");
     expect(user.emailVerified).toBe(false);
 
@@ -78,20 +84,27 @@ describe("auth flow", () => {
     expect(account.password).not.toBe(password);
   });
 
+  it("rejects a sign-up without a last name", async () => {
+    const address = email("nolastname");
+    const response = await signUp({ name: "No Last", firstName: "No", email: address, password, accountType: "PATIENT" });
+    expect(response.status).toBe(400);
+    expect(await prisma.user.count({ where: { email: address } })).toBe(0);
+  });
+
   it("puts a dentist's licence review PENDING", async () => {
-    await signUp({ name: "Dentist One", email: email("dentist1"), password, accountType: "DENTIST" });
+    await signUp({ name: "Dentist One", firstName: "Dentist", lastName: "One", email: email("dentist1"), password, accountType: "DENTIST" });
     const user = await prisma.user.findUniqueOrThrow({ where: { email: email("dentist1") } });
     expect(user.verificationStatus).toBe("PENDING");
   });
 
   it.each([["SUPER_ADMIN"], ["patient"], [undefined]])("rejects account type %s", async (accountType) => {
     const address = email(`bad-${String(accountType)}`);
-    const response = await signUp({ name: "Bad", email: address, password, accountType });
+    const response = await signUp({ name: "Bad", firstName: "Bad", lastName: "Type", email: address, password, accountType });
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(await prisma.user.count({ where: { email: address } })).toBe(0);
   });
 
-  it("lets a PENDING user sign in (limited access)", async () => {
+  it("lets the new user sign in", async () => {
     const response = await signIn(email("patient1"));
     expect(response.status).toBe(200);
     const session = await sessionFor(response.headers.get("set-auth-token"));
@@ -154,5 +167,87 @@ describe("auth flow", () => {
 
     const result = await adminUsersService.setVerification(admin, dentist.id, "VERIFIED");
     expect(result.isProfessionallyVerified()).toBe(true);
+  });
+
+  it("resets a forgotten password: new password works, old one and old sessions stop, the link works once", async () => {
+    const address = email("reset1");
+    // Better Auth requires `name` in the body; the server rebuilds it from first and last name.
+    const signUpResponse = await signUp({ name: "Reset User", firstName: "Reset", lastName: "User", email: address, password, accountType: "PATIENT" });
+    expect(signUpResponse.status).toBe(200);
+    const oldToken = signUpResponse.headers.get("set-auth-token");
+    expect(await sessionFor(oldToken)).not.toBeNull();
+
+    const request = await auth.api.requestPasswordReset({ body: { email: address }, asResponse: true });
+    expect(request.status).toBe(200);
+    // Better Auth stores the link as "reset-password:<token>"; the email itself goes to the log in development.
+    const stored = await prisma.verification.findFirstOrThrow({
+      where: { identifier: { startsWith: "reset-password:" } },
+      orderBy: { createdAt: "desc" },
+    });
+    const resetToken = stored.identifier.slice("reset-password:".length);
+
+    const newPassword = "a-brand-new-password-42";
+    const reset = await auth.api.resetPassword({ body: { token: resetToken, newPassword }, asResponse: true });
+    expect(reset.status).toBe(200);
+
+    expect(await sessionFor(oldToken)).toBeNull();
+    expect((await signIn(address)).status).toBeGreaterThanOrEqual(400);
+    expect((await signIn(address, newPassword)).status).toBe(200);
+
+    const again = await auth.api.resetPassword({ body: { token: resetToken, newPassword: "yet-another-password-7" }, asResponse: true });
+    expect(again.status).toBe(400);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: address } });
+    const audit = await prisma.auditLog.findFirst({ where: { action: "auth.password_reset", entityId: user.id } });
+    expect(audit).not.toBeNull();
+  });
+
+  it("answers the same for an unknown email and creates no reset link", async () => {
+    const before = await prisma.verification.count({ where: { identifier: { startsWith: "reset-password:" } } });
+    const response = await auth.api.requestPasswordReset({ body: { email: email("nobody") }, asResponse: true });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: true });
+    expect(await prisma.verification.count({ where: { identifier: { startsWith: "reset-password:" } } })).toBe(before);
+  });
+
+  it("changes the password of a signed-in user: wrong current password refused, other sessions end, this device stays signed in", async () => {
+    const address = email("change1");
+    const first = await signUp({ name: "Change User", firstName: "Change", lastName: "User", email: address, password, accountType: "PATIENT" });
+    expect(first.status).toBe(200);
+    const otherDevice = (await signIn(address)).headers.get("set-auth-token");
+    const thisDevice = first.headers.get("set-auth-token");
+    const headers = new Headers({ authorization: `Bearer ${thisDevice ?? ""}` });
+    const newPassword = "changed-password-2026";
+
+    const wrong = await auth.api.changePassword({ body: { currentPassword: "not-my-password-1", newPassword }, headers, asResponse: true });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({ code: "INVALID_PASSWORD" });
+
+    const changed = await auth.api.changePassword({
+      body: { currentPassword: password, newPassword, revokeOtherSessions: true },
+      headers,
+      asResponse: true,
+    });
+    expect(changed.status).toBe(200);
+    const newToken = changed.headers.get("set-auth-token");
+    expect(newToken).toBeTruthy();
+
+    expect(await sessionFor(otherDevice)).toBeNull();
+    expect(await sessionFor(thisDevice)).toBeNull();
+    expect(await sessionFor(newToken)).not.toBeNull();
+    expect((await signIn(address)).status).toBeGreaterThanOrEqual(400);
+    expect((await signIn(address, newPassword)).status).toBe(200);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: address } });
+    expect(await prisma.auditLog.count({ where: { action: "auth.password_changed", entityId: user.id } })).toBe(1);
+  });
+
+  it("refuses a password change without a session", async () => {
+    const response = await auth.api.changePassword({
+      body: { currentPassword: password, newPassword: "whatever-password-9" },
+      headers: new Headers(),
+      asResponse: true,
+    });
+    expect(response.status).toBe(401);
   });
 });

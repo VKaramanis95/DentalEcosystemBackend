@@ -1,4 +1,8 @@
 import type { DbClient } from "@/lib/transaction";
+import { DentistProfile, type DentistProfileProps } from "@/models/dentist-profile.model";
+import { Licence, type LicenceProps } from "@/models/licence.model";
+import type { DentistProfilesRepository } from "@/repositories/dentist-profiles.repository";
+import type { LicenceForReview, LicenceReviewQuery, LicencesRepository } from "@/repositories/licences.repository";
 import type { PlatformRole, User } from "@/models/user.model";
 import type { SessionsRepository } from "@/repositories/sessions.repository";
 import type { StaffRolesRepository } from "@/repositories/staff-roles.repository";
@@ -75,4 +79,51 @@ export function fakeTransactionRunner(): { run: <T>(work: (tx: DbClient) => Prom
     },
     count: () => count,
   };
+}
+
+/** In-memory licences; ids are "licence-1", "licence-2", … in creation order. */
+export class InMemoryLicencesRepository implements LicencesRepository {
+  readonly rows: Licence[] = [];
+  saved: Licence[] = [];
+  private nextId = 1;
+
+  async findCurrentForUser(userId: string): Promise<Licence | null> {
+    const mine = this.rows.filter((row) => row.userId === userId);
+    return mine.at(-1) ?? null;
+  }
+  async findById(id: string): Promise<Licence | null> {
+    return this.rows.find((row) => row.id === id) ?? null;
+  }
+  async create(data: Omit<LicenceProps, "id" | "createdAt" | "updatedAt">): Promise<Licence> {
+    const licence = Licence.fromPersistence({ ...data, id: `licence-${this.nextId++}`, createdAt: data.submittedAt, updatedAt: data.submittedAt });
+    this.rows.push(licence);
+    return licence;
+  }
+  async save(licence: Licence): Promise<void> {
+    this.saved.push(licence);
+  }
+  async listForReview({ status, skip, take }: LicenceReviewQuery): Promise<{ items: LicenceForReview[]; total: number }> {
+    const matching = this.rows.filter((row) => !status || row.status === status);
+    const items = matching.slice(skip, skip + take).map((licence) => ({
+      licence,
+      owner: { id: licence.userId, firstName: "Nikos", lastName: "Dentist", name: "Nikos Dentist", email: "nikos@example.com", accountType: "DENTIST" as const },
+    }));
+    return { items, total: matching.length };
+  }
+}
+
+/** In-memory dentist profiles, keyed by user id. */
+export class InMemoryDentistProfilesRepository implements DentistProfilesRepository {
+  readonly rows = new Map<string, DentistProfile>();
+
+  async findByUserId(userId: string): Promise<DentistProfile | null> {
+    return this.rows.get(userId) ?? null;
+  }
+  async upsert(userId: string, values: Omit<DentistProfileProps, "userId" | "createdAt" | "updatedAt">): Promise<DentistProfile> {
+    const now = new Date("2026-12-19T10:00:00.000Z");
+    const createdAt = this.rows.get(userId)?.createdAt ?? now;
+    const profile = DentistProfile.fromPersistence({ userId, ...values, createdAt, updatedAt: now });
+    this.rows.set(userId, profile);
+    return profile;
+  }
 }

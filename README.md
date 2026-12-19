@@ -1,6 +1,7 @@
 # Dental Ecosystem API
 
 Backend for the Dental Ecosystem website and Flutter app. Next.js Pages API, Prisma, PostgreSQL, Better Auth.
+**API docs (Swagger): http://localhost:4000/api/docs** while `npm run dev` runs.
 Development rules: `AGENTS.md`. Decisions: `docs/decisions.md`. Auth, user and admin endpoints: `docs/modules/auth.md`.
 
 ## First run

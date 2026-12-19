@@ -1,6 +1,6 @@
 # Entity relationship diagram
 
-Updated with every module. Current: Auth + Users.
+Updated with every module. Current: Auth + Users + Professional licences + Dentist profiles.
 
 ```mermaid
 erDiagram
@@ -9,11 +9,16 @@ erDiagram
   User |o--o{ AuditLog : "acts in"
   User ||--o{ PlatformRoleAssignment : "holds staff role"
   User |o--o{ PlatformRoleAssignment : "assigned by"
+  User ||--o| DentistProfile : "has"
+  User ||--o{ ProfessionalLicence : "submits"
+  User |o--o{ ProfessionalLicence : "reviews"
 
   User {
     string id PK
     string email UK
-    string name
+    string name "First Last (built from the two fields)"
+    string firstName
+    string lastName
     boolean emailVerified
     AccountType accountType "PATIENT | DENTIST | DENTAL_TECHNICIAN | DENTAL_SERVICES | DENTAL_BUSINESS | null (staff)"
     UserStatus status "PENDING | ACTIVE | RESTRICTED | SUSPENDED | CLOSURE_PENDING | CLOSED | ANONYMIZED"
@@ -22,6 +27,27 @@ erDiagram
     datetime closureRequestedAt
     datetime closedAt
     datetime anonymizedAt
+  }
+  DentistProfile {
+    string userId PK "and FK to User"
+    string displayName
+    string city
+    DentalSpecialty specialty
+    string phone "optional"
+    string_array languages "ISO 639-1"
+    string biography
+  }
+  ProfessionalLicence {
+    string id PK
+    string userId FK "owner (dentist or dental technician)"
+    string registrationNumber
+    string issuingBody
+    string country "ISO code such as GR, or a country name"
+    VerificationStatus status "PENDING | VERIFIED | REJECTED"
+    datetime submittedAt
+    datetime reviewedAt
+    string reviewedById FK "verification admin"
+    string rejectionReason
   }
   PlatformRoleAssignment {
     string id PK

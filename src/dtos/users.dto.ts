@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PERMISSIONS } from "@/policies/permissions";
 import {
   ACCOUNT_TYPES,
+  MAX_NAME_LENGTH,
   PLATFORM_ROLES,
   USER_STATUSES,
   VERIFICATION_STATUSES,
@@ -16,6 +17,15 @@ import {
 /** Account types a visitor may choose at sign-up (POST /api/auth/sign-up/email, field `accountType`). */
 export const AccountTypeInput = z.enum(ACCOUNT_TYPES);
 
+/** One name part: trimmed, inner spaces collapsed, 1–80 characters. */
+const NamePart = z
+  .string()
+  .transform((value) => value.trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(1).max(MAX_NAME_LENGTH));
+
+/** First and last name at sign-up (POST /api/auth/sign-up/email, fields `firstName`, `lastName`). */
+export const SignUpNamesInput = z.object({ firstName: NamePart, lastName: NamePart });
+
 /**
  * GET /api/v1/users/me – who is signed in, their account type, verification and permissions.
  * The website, admin panel and Flutter app use it to decide which dashboard and menus to show.
@@ -23,6 +33,8 @@ export const AccountTypeInput = z.enum(ACCOUNT_TYPES);
 export const MeResponse = z.object({
   id: z.string(),
   name: z.string(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
   email: z.email(),
   emailVerified: z.boolean(),
   image: z.string().nullable(),
@@ -42,6 +54,8 @@ export function toMeResponse(user: User): MeResponse {
   return {
     id: user.id,
     name: user.name,
+    firstName: user.firstName,
+    lastName: user.lastName,
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,

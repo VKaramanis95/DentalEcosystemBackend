@@ -64,6 +64,10 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  /// Given name and surname, entered at sign-up. `name` is kept as "firstName lastName" (Better Auth needs it).
+  /// Null only for accounts created before these fields existed.
+  firstName          String?
+  lastName           String?
   accountType        AccountType?
   verificationStatus VerificationStatus @default(NOT_REQUIRED)
   status             UserStatus         @default(PENDING)
@@ -77,6 +81,9 @@ model User {
   auditLogs          AuditLog[]
   staffRoles         PlatformRoleAssignment[] @relation("StaffRoleUser")
   staffRolesAssigned PlatformRoleAssignment[] @relation("StaffRoleAssignedBy")
+  licences           ProfessionalLicence[]    @relation("LicenceOwner")
+  licencesReviewed   ProfessionalLicence[]    @relation("LicenceReviewer")
+  dentistProfile     DentistProfile?
 
   @@index([accountType, status])
   @@map("users")
@@ -155,6 +162,62 @@ model RateLimit {
   lastRequest BigInt
 
   @@map("rate_limits")
+}
+
+/// Main specialty a dentist shows on their profile (and later in the "find a dentist" search).
+enum DentalSpecialty {
+  GENERAL
+  ORTHODONTICS
+  PERIODONTICS
+  SURGERY
+  PEDIATRIC
+}
+
+/// The dentist's own profile: one row per dentist, created on the first save.
+/// Practice locations, opening hours and services are separate areas (not built yet).
+model DentistProfile {
+  userId      String          @id
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Name shown to patients, e.g. "Dr. Maria Papadopoulou".
+  displayName String
+  city        String
+  specialty   DentalSpecialty
+  /// Practice phone shown to patients; optional.
+  phone       String?
+  /// ISO 639-1 codes of the languages the dentist speaks with patients, e.g. ["el", "en"].
+  languages   String[]        @default([])
+  biography   String          @default("")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([city, specialty])
+  @@map("dentist_profiles")
+}
+
+/// Professional licence details of a dentist or dental technician, checked by a verification admin.
+/// Every submission after a rejection is a new row, so the history is kept; the newest row is the current one.
+/// A PENDING row can still be corrected by its owner; VERIFIED and REJECTED rows never change again.
+model ProfessionalLicence {
+  id                 String             @id @default(uuid())
+  userId             String
+  user               User               @relation("LicenceOwner", fields: [userId], references: [id], onDelete: Cascade)
+  registrationNumber String
+  issuingBody        String
+  /// ISO 3166-1 alpha-2 code ("GR"), or the country name when it has no code in the form.
+  country            String
+  /// PENDING, VERIFIED or REJECTED (NOT_REQUIRED is never used here).
+  status             VerificationStatus @default(PENDING)
+  submittedAt        DateTime           @default(now())
+  reviewedAt         DateTime?
+  reviewedById       String?
+  reviewedBy         User?              @relation("LicenceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  rejectionReason    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([userId, submittedAt])
+  @@index([status, submittedAt])
+  @@map("professional_licences")
 }
 
 /// Audit trail for sensitive operations (AGENTS.md section 10). Rows are never updated or deleted by the application.

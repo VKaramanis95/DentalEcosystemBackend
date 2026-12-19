@@ -72,9 +72,14 @@ export interface StaffRoleGrant {
   grantedAt: Date;
 }
 
+/** Longest first or last name accepted. */
+export const MAX_NAME_LENGTH = 80;
+
 export interface UserProps {
   id: string;
   name: string;
+  firstName: string | null;
+  lastName: string | null;
   email: string;
   emailVerified: boolean;
   image: string | null;
@@ -104,14 +109,20 @@ export class User {
   }
 
   /**
-   * Starting state for a newly registered user: PENDING until the email is confirmed (limited access),
-   * and licence review PENDING for dentists and dental technicians.
+   * Starting state for a newly registered user.
+   * With email confirmation required: PENDING (limited access) until the email is confirmed; otherwise ACTIVE.
+   * Licence review starts PENDING for dentists and dental technicians either way.
    */
-  static initialStateFor(accountType: AccountType): NewUserState {
+  static initialStateFor(accountType: AccountType, options: { requireEmailVerification: boolean } = { requireEmailVerification: true }): NewUserState {
     return {
-      status: "PENDING",
+      status: options.requireEmailVerification ? "PENDING" : "ACTIVE",
       verificationStatus: User.requiresLicenceVerification(accountType) ? "PENDING" : "NOT_REQUIRED",
     };
+  }
+
+  /** The display name stored in `name`: "First Last". */
+  static fullName(firstName: string, lastName: string): string {
+    return `${firstName} ${lastName}`;
   }
 
   static requiresLicenceVerification(accountType: AccountType | null): boolean {
@@ -131,6 +142,12 @@ export class User {
   }
   get name(): string {
     return this.props.name;
+  }
+  get firstName(): string | null {
+    return this.props.firstName;
+  }
+  get lastName(): string | null {
+    return this.props.lastName;
   }
   get email(): string {
     return this.props.email;

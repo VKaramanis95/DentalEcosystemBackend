@@ -11,8 +11,19 @@ import { buildStaff, buildUser } from "../../helpers/users";
 const NOW = new Date("2026-02-02T08:30:00.000Z");
 
 describe("User.initialStateFor", () => {
-  it("starts a patient as PENDING with no licence review", () => {
+  it("starts a patient as PENDING with no licence review when email confirmation is required", () => {
     expect(User.initialStateFor("PATIENT")).toEqual({ status: "PENDING", verificationStatus: "NOT_REQUIRED" });
+  });
+
+  it("starts ACTIVE when email confirmation is not required, but keeps the licence review pending", () => {
+    expect(User.initialStateFor("PATIENT", { requireEmailVerification: false })).toEqual({
+      status: "ACTIVE",
+      verificationStatus: "NOT_REQUIRED",
+    });
+    expect(User.initialStateFor("DENTIST", { requireEmailVerification: false })).toEqual({
+      status: "ACTIVE",
+      verificationStatus: "PENDING",
+    });
   });
 
   it.each(["DENTIST", "DENTAL_TECHNICIAN"] as const)("puts %s licence review PENDING", (type) => {
