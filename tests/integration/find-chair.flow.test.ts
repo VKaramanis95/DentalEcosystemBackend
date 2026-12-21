@@ -4,8 +4,11 @@ import { assertTestDatabase } from "../setup";
 assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
-const { prisma } = await import("@/lib/db");
-const { usersService, practicesService, chairsService, usernamesService } = await import("@/services");
+const { prisma } = await import("@/platform/database/db");
+const { usersService } = await import("@/modules/identity");
+const { practicesService } = await import("../helpers/practices");
+const { chairsService } = await import("@/modules/rent-a-chair");
+const { usernamesService } = await import("@/modules/identity");
 
 const DOMAIN = "@find-chair-flow.test.local";
 const email = (name: string): string => `${name}${DOMAIN}`;
@@ -47,7 +50,7 @@ describe("username and find a chair flow", () => {
     await usernamesService.review(await load(adminId), ownerId, "APPROVED", null);
 
     const { location } = await practicesService.createClinic(await load(ownerId), {
-      publicName: "Hidden Clinic", location: { addressLine1: "Μυστική 1", postalCode: "185 31", municipality: "Πειραιάς" },
+      publicName: "Hidden Clinic", location: { addressLine1: "Μυστική 1", postalCode: "185 31", municipality: "Πειραιάς", chairCount: 2 },
     });
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
     const { chair } = await chairsService.create(await load(ownerId), location.id, {

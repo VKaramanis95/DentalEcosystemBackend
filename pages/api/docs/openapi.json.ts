@@ -1,5 +1,5 @@
-import { getOpenApiDocument } from "@/controllers/docs.controller";
-import { apiRoute } from "@/middleware/api-handler";
+import { getOpenApiDocument } from "@/composition/docs.controller";
+import { apiRoute } from "@/platform/middleware/api-handler";
 
 /** /api/docs/openapi.json – OpenAPI document (method → controller). */
 export default apiRoute({ GET: getOpenApiDocument });

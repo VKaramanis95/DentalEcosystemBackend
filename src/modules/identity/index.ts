@@ -1,0 +1,17 @@
+export { usersService, adminUsersService, usernamesService, setProfessionalVerification } from "./container";
+export { bootstrapSuperAdmin } from "./services/bootstrap.service";
+export { authHandler } from "./controllers/auth.controller";
+export { getApprovedUsername } from "./container";
+export type { UserRead, AccountType, VerificationStatus } from "./models/user.model";
+export { assertHasPermission } from "./policies/users.policy";
+export { requireAuth } from "./middleware/require-auth";
+export { requirePermission } from "./middleware/require-permission";
+export { ACCOUNT_TYPES, PLATFORM_ROLES } from "./models/user.model";
+export { assignStaffRole, changeUserStatus, deleteUser, getUser, listUsers, revokeStaffRole, setUserVerification } from "./controllers/admin-users.controller";
+export { getMyUsername, listUsernameReviews, requestUsername, reviewUsername } from "./controllers/usernames.controller";
+export { getMe } from "./controllers/users.controller";
+export { AdminUserResponse, StaffRoleRequest, UpdateStatusRequest, UpdateVerificationRequest } from "./dtos/admin-users.dto";
+export { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameResponse, UsernameReviewResponse } from "./dtos/usernames.dto";
+export { MeResponse } from "./dtos/users.dto";
+export { USERNAME_PROBLEMS, USERNAME_STATES } from "./models/username.model";
+export { auth } from "./config/auth";

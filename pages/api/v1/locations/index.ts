@@ -1,5 +1,5 @@
-import { searchLocations } from "@/controllers/practices.controller";
-import { apiRoute } from "@/middleware/api-handler";
+import { searchLocations } from "@/modules/practices";
+import { apiRoute } from "@/platform/middleware/api-handler";
 
 /** /api/v1/locations – method → controller. */
 export default apiRoute({ GET: searchLocations });

@@ -4,9 +4,10 @@ import { assertTestDatabase } from "../setup";
 assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
-const { auth } = await import("@/config/auth");
-const { prisma } = await import("@/lib/db");
-const { usersService, adminUsersService } = await import("@/services");
+const { auth } = await import("@/modules/identity");
+const { prisma } = await import("@/platform/database/db");
+const { usersService } = await import("@/modules/identity");
+const { adminUsersService } = await import("@/modules/identity");
 
 const DOMAIN = "@auth-flow.test.local";
 const startStatus = process.env.REQUIRE_EMAIL_VERIFICATION === "true" ? "PENDING" : "ACTIVE";

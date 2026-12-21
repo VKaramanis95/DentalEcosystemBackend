@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import type { RouteContext } from "@/middleware/api-handler";
+import type { RouteContext } from "@/platform/middleware/api-handler";
 
 export interface CapturedResponse {
   status?: number;

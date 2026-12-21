@@ -5,7 +5,7 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
 ## Stack
 - Separate backend project (`dental-ecosystem-api`), independent of the Next.js frontend.
 - Next.js Pages API routes, TypeScript strict, PostgreSQL, Prisma, Better Auth, Zod, Vitest.
-- Folders by layer: models, controllers, services, repositories, middleware, dtos, policies, errors.
+- Approved 20 Dec 2026. Organize the backend as a modular monolith with five business modules, a shared platform and OpenAPI composition. Use explicit public entry points and keep writes with the owning module. Preserve the existing HTTP contracts, single database and transactions. See [architecture](architecture.md).
 - One API for the website, the admin panel and the Flutter app.
 
 ## Accounts (carried over from the NestJS backend)
@@ -50,6 +50,9 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
 - Prices are per hour, day or calendar month, in whole euro cents, kept as versions; a price change applies at once and needs no new review. Content changes on a published listing keep it public and put it back on the staff check list.
 - Find a chair (19 Dec 2026): only verified dentists, signed in, see published chairs at approved addresses of other clinics; they see the municipality and the owner's approved username (anonymous without one), never the exact address, clinic or private names.
 - Public username (19 Dec 2026): any non-staff account may choose one (3–30 Latin letters/digits, single . _ -, not its real first/last name, no staff-like words, phone numbers or links); staff with verification.review approve it; the previously approved one stays visible while a change waits.
+- Chair limit (20 Dec 2026): every clinic address declares its number of chairs (1–30), checked by the admin in the premises review; raising it sends the address back to review. The owner can list at most that many chairs there, so publishing needs no admin approval. Existing addresses got the number of chairs they already list (at least 1).
+- Chair deactivation (20 Dec 2026): staff can deactivate a published chair with a reason; the owner can edit it but cannot publish it again; only staff reactivate it. The description (20+ characters) is required when the chair is added.
+- Taking a clinic off public view (20 Dec 2026): the owner can deactivate an address or the whole clinic, and reactivate it, but not while it has appointments with patients or rented chairs (checked once those features exist). Delete is permanent and only when nothing is attached (no appointments, rentals, chairs or associates).
 - Facilities come from a fixed list (suction, sterilisation, X-ray, micromotor, assistant, parking …), each included or an extra with a fixed price.
 
 ## Pending approval

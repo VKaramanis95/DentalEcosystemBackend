@@ -262,6 +262,11 @@ model Location {
   timezone        String              @default("Europe/Athens")
   /// Practice phone shown to patients; optional.
   phone           String?
+  /// Number of chairs at the address, checked in the premises review; the owner lists at most this many.
+  chairCount      Int                 @default(1)
+  /// False when the owner took the address off public view; it can be turned on again.
+  active          Boolean             @default(true)
+  deactivatedAt   DateTime?
   reviewState     PremisesReviewState @default(PENDING)
   submittedAt     DateTime            @default(now())
   reviewedAt      DateTime?

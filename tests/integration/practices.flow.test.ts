@@ -4,12 +4,13 @@ import { assertTestDatabase } from "../setup";
 assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
-const { prisma } = await import("@/lib/db");
-const { usersService, practicesService } = await import("@/services");
+const { prisma } = await import("@/platform/database/db");
+const { usersService } = await import("@/modules/identity");
+const { practicesService } = await import("../helpers/practices");
 
 const DOMAIN = "@practices-flow.test.local";
 const email = (name: string): string => `${name}${DOMAIN}`;
-const address = { addressLine1: "Κηφισίας 10", postalCode: "151 25", municipality: "Μαρούσι" };
+const address = { addressLine1: "Κηφισίας 10", postalCode: "151 25", municipality: "Μαρούσι", chairCount: 2 };
 
 async function createUser(name: string, extra: Record<string, unknown>): Promise<string> {
   const user = await prisma.user.create({
@@ -67,5 +68,17 @@ describe("practices flow", () => {
     const actions = (await prisma.auditLog.findMany({ where: { actorUserId: { in: [ownerId, associateId, adminId] } }, orderBy: { createdAt: "asc" } })).map((row) => row.action);
     expect(actions).toEqual(expect.arrayContaining(["clinics.created", "locations.reviewed", "practices.requested", "practices.decided", "practices.ended", "locations.updated"]));
     expect(await prisma.organizationMembership.count({ where: { organizationId: organization.id, role: "OWNER" } })).toBe(1);
+
+    const hidden = await practicesService.setClinicActive(await load(ownerId), organization.id, false);
+    expect(hidden.every((item) => !item.active)).toBe(true);
+    expect(await prisma.location.findUniqueOrThrow({ where: { id: location.id } })).toMatchObject({ active: false });
+    await practicesService.setClinicActive(await load(ownerId), organization.id, true);
+
+    await practicesService.deleteClinic(await load(ownerId), organization.id);
+    expect(await prisma.organization.findUnique({ where: { id: organization.id } })).toBeNull();
+    expect(await prisma.location.count({ where: { organizationId: organization.id } })).toBe(0);
+    expect(await prisma.dentistLocation.count({ where: { locationId: location.id } })).toBe(0);
+    const ends = (await prisma.auditLog.findMany({ where: { entityId: organization.id } })).map((row) => row.action);
+    expect(ends).toEqual(expect.arrayContaining(["clinics.deactivated", "clinics.reactivated", "clinics.deleted"]));
   });
 });

@@ -4,12 +4,14 @@ import { assertTestDatabase } from "../setup";
 assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
-const { prisma } = await import("@/lib/db");
-const { usersService, practicesService, chairsService } = await import("@/services");
+const { prisma } = await import("@/platform/database/db");
+const { usersService } = await import("@/modules/identity");
+const { practicesService } = await import("../helpers/practices");
+const { chairsService } = await import("@/modules/rent-a-chair");
 
 const DOMAIN = "@chairs-flow.test.local";
 const email = (name: string): string => `${name}${DOMAIN}`;
-const address = { addressLine1: "Ερμού 5", postalCode: "105 63", municipality: "Αθήνα" };
+const address = { addressLine1: "Ερμού 5", postalCode: "105 63", municipality: "Αθήνα", chairCount: 2 };
 const chairInput = {
   code: "Chair 1",
   description: "Bright surgery with a modern chair and full suction.",
@@ -45,7 +47,7 @@ describe("chairs flow", () => {
     await prisma.$disconnect();
   });
 
-  it("draft → wait for the address → publish → staff check → reprice → live edit → delete", async () => {
+  it("draft → wait for the address → publish → staff check → reprice → live edit → deactivate/reactivate → chair limit → delete", async () => {
     const ownerId = await createUser("owner", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const otherId = await createUser("other", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const adminId = await createUser("admin", {});
@@ -79,6 +81,14 @@ describe("chairs flow", () => {
     const edited = await chairsService.update(await load(ownerId), chair.id, { ...chairInput, exclusions: "No implant work" });
     expect(edited.changedLive).toBe(true);
     expect(await prisma.chairListing.findUniqueOrThrow({ where: { id: chair.listing.id } })).toMatchObject({ state: "PUBLISHED", exclusions: "No implant work", reviewedAt: null });
+
+    await chairsService.review(await load(adminId), chair.id, "REJECTED", "Remove the brand names");
+    await expect(chairsService.publish(await load(ownerId), chair.id)).rejects.toMatchObject({ code: "CHAIR_DEACTIVATED" });
+    expect((await chairsService.review(await load(adminId), chair.id, "APPROVED", null)).listing.state).toBe("PUBLISHED");
+
+    const second = await chairsService.create(await load(ownerId), location.id, { ...chairInput, code: "Chair 2" });
+    await expect(chairsService.create(await load(ownerId), location.id, { ...chairInput, code: "Chair 3" })).rejects.toMatchObject({ code: "CHAIR_LIMIT_REACHED", details: { limit: 2 } });
+    await chairsService.delete(await load(ownerId), second.chair.id);
 
     await chairsService.delete(await load(ownerId), chair.id);
     expect(await prisma.chairRateVersion.count({ where: { listingId: chair.listing.id } })).toBe(0);

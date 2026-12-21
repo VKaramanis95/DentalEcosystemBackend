@@ -1,10 +1,12 @@
-import type { DbClient } from "@/lib/transaction";
-import { ChairListing, type ChairListingState, type ChairRateInput } from "@/models/chair.model";
-import type { ChairRecord, ChairReviewItem, ChairsRepository, NewChair, PublishedChair, PublishedChairQuery } from "@/repositories/chairs.repository";
-import { PublicUsername, type UsernameState } from "@/models/username.model";
-import type { UsernameReviewItem, UsernamesRepository } from "@/repositories/usernames.repository";
-import { DentistProfile, type DentistProfileProps } from "@/models/dentist-profile.model";
-import { Licence, type LicenceProps } from "@/models/licence.model";
+import type { PersonSummary } from "@/modules/practices/contracts";
+import type { Page } from "@/platform/validation/pagination";
+import type { DbClient } from "@/platform/database/transaction";
+import { ChairListing, type ChairListingState, type ChairRateInput } from "@/modules/rent-a-chair/models/chair.model";
+import type { ChairRecord, ChairReviewItem, ChairsRepository, NewChair, PublishedChair, PublishedChairQuery } from "@/modules/rent-a-chair/repositories/chairs.repository";
+import { PublicUsername, type UsernameState } from "@/modules/identity/models/username.model";
+import type { UsernameReviewItem, UsernamesRepository } from "@/modules/identity/repositories/usernames.repository";
+import { DentistProfile, type DentistProfileProps } from "@/modules/profiles/models/dentist-profile.model";
+import { Licence, type LicenceProps } from "@/modules/verification/models/licence.model";
 import {
   Location,
   PracticeLink,
@@ -12,24 +14,22 @@ import {
   type NewPracticeLinkValues,
   type PracticeApprovalState,
   type PremisesReviewState,
-} from "@/models/practice.model";
+} from "@/modules/practices/models/practice.model";
 import type {
   LocationReviewItem,
   LocationWithOrganization,
   MyPractice,
   OrganizationRecord,
-  Page,
-  PersonSummary,
   PracticeRequestView,
   PracticesRepository,
-} from "@/repositories/practices.repository";
-import type { DentistProfilesRepository } from "@/repositories/dentist-profiles.repository";
-import type { LicenceForReview, LicenceReviewQuery, LicencesRepository } from "@/repositories/licences.repository";
-import type { PlatformRole, User } from "@/models/user.model";
-import type { SessionsRepository } from "@/repositories/sessions.repository";
-import type { StaffRolesRepository } from "@/repositories/staff-roles.repository";
-import type { UserListQuery, UsersRepository } from "@/repositories/users.repository";
-import type { AuditEntry, AuditRecorder } from "@/types/audit.types";
+} from "@/modules/practices/repositories/practices.repository";
+import type { DentistProfilesRepository } from "@/modules/profiles/repositories/dentist-profiles.repository";
+import type { LicenceForReview, LicenceReviewQuery, LicencesRepository } from "@/modules/verification/repositories/licences.repository";
+import type { PlatformRole, User } from "@/modules/identity/models/user.model";
+import type { SessionsRepository } from "@/modules/identity/repositories/sessions.repository";
+import type { StaffRolesRepository } from "@/modules/identity/repositories/staff-roles.repository";
+import type { UserListQuery, UsersRepository } from "@/modules/identity/repositories/users.repository";
+import type { AuditEntry, AuditRecorder } from "@/platform/audit/audit.types";
 
 /** In-memory test doubles for repositories and the audit recorder. */
 
@@ -192,6 +192,23 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   async saveLocation(location: Location) {
     this.locations.set(location.id, Location.fromPersistence(location.toSnapshot()));
   }
+  /** Chairs at an address; tests that use chairs point this at the chairs fake. */
+  chairsAt: (locationId: string) => number = () => 0;
+  async listOrganizationLocations(organizationId: string) {
+    return [...this.locations.values()].filter((location) => location.organizationId === organizationId).map((location) => Location.fromPersistence(location.toSnapshot()));
+  }
+  async locationUsage(locationId: string) {
+    const associates = [...this.links.values()].filter((link) => link.locationId === locationId && link.source !== "OWNED" && ["PENDING", "APPROVED"].includes(link.approvalState)).length;
+    return { chairs: this.chairsAt(locationId), associates };
+  }
+  async deleteLocation(id: string) {
+    this.locations.delete(id);
+    for (const [linkId, link] of this.links) if (link.locationId === id) this.links.delete(linkId);
+  }
+  async deleteOrganization(id: string) {
+    for (const location of await this.listOrganizationLocations(id)) await this.deleteLocation(location.id);
+    this.organizations.delete(id);
+  }
   private withOrganization(location: Location): LocationWithOrganization {
     const { id, publicName, legalName } = this.organizations.get(location.organizationId)!;
     return { location, organization: { id, publicName, legalName } };
@@ -199,7 +216,7 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   async searchApprovedLocations({ q, skip, take }: { q?: string; skip: number; take: number }): Promise<Page<LocationWithOrganization>> {
     const text = q?.trim().toLowerCase() ?? "";
     const matching = [...this.locations.values()]
-      .filter((location) => location.isApproved())
+      .filter((location) => location.isPublic())
       .map((location) => this.withOrganization(location))
       .filter(({ location, organization }) => !text || organization.publicName.toLowerCase().includes(text) || location.municipality.toLowerCase().includes(text) || location.postalCode.startsWith(text));
     return { items: matching.slice(skip, skip + take), total: matching.length };
@@ -250,7 +267,9 @@ export class InMemoryPracticesRepository implements PracticesRepository {
 export class InMemoryChairsRepository implements ChairsRepository {
   readonly chairs = new Map<string, ChairRecord>();
   private next = 1;
-  constructor(private readonly practices: InMemoryPracticesRepository) {}
+  constructor(private readonly practices: InMemoryPracticesRepository) {
+    practices.chairsAt = (locationId) => [...this.chairs.values()].filter((chair) => chair.locationId === locationId).length;
+  }
 
   private copy(chair: ChairRecord): ChairRecord {
     return { ...chair, listing: ChairListing.fromPersistence(chair.listing.toSnapshot()), rateVersions: chair.rateVersions.map((rate) => ({ ...rate })) };
@@ -294,7 +313,7 @@ export class InMemoryChairsRepository implements ChairsRepository {
 
   private async published(chair: ChairRecord, viewerId: string): Promise<PublishedChair | null> {
     const location = await this.practices.findLocation(chair.locationId);
-    if (!location?.isApproved() || chair.listing.state !== "PUBLISHED") return null;
+    if (!location?.isPublic() || chair.listing.state !== "PUBLISHED") return null;
     const owners = (await this.practices.findOrganization(location.organizationId))!.ownerIds;
     return { chair: this.copy(chair), municipality: location.municipality, postalCode: location.postalCode, hostUsername: this.hostUsernames.get(owners[0] ?? "") ?? null, ownedBySearcher: owners.includes(viewerId) };
   }

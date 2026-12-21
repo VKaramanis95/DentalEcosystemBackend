@@ -1,5 +1,5 @@
-import { revokeStaffRole } from "@/controllers/admin-users.controller";
-import { apiRoute } from "@/middleware/api-handler";
+import { revokeStaffRole } from "@/modules/identity";
+import { apiRoute } from "@/platform/middleware/api-handler";
 
 /** /api/v1/users/{id}/staff-roles/{role} – method → controller. */
 export default apiRoute({ DELETE: revokeStaffRole });

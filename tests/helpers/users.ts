@@ -1,4 +1,4 @@
-import { User, type PlatformRole, type UserProps } from "@/models/user.model";
+import { User, type PlatformRole, type UserProps } from "@/modules/identity/models/user.model";
 
 const NOW = new Date("2026-01-01T10:00:00.000Z");
 

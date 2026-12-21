@@ -4,9 +4,10 @@ import { assertTestDatabase } from "../setup";
 assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
-const { auth } = await import("@/config/auth");
-const { prisma } = await import("@/lib/db");
-const { usersService, licencesService } = await import("@/services");
+const { auth } = await import("@/modules/identity");
+const { prisma } = await import("@/platform/database/db");
+const { usersService } = await import("@/modules/identity");
+const { licencesService } = await import("@/modules/verification");
 
 const DOMAIN = "@licences-flow.test.local";
 const password = "correct-horse-battery-staple";

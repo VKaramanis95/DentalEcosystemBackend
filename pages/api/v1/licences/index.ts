@@ -1,5 +1,5 @@
-import { listLicences } from "@/controllers/licences.controller";
-import { apiRoute } from "@/middleware/api-handler";
+import { listLicences } from "@/modules/verification";
+import { apiRoute } from "@/platform/middleware/api-handler";
 
 /** /api/v1/licences – method → controller. */
 export default apiRoute({ GET: listLicences });

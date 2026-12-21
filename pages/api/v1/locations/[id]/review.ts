@@ -1,5 +1,5 @@
-import { reviewLocation } from "@/controllers/practices.controller";
-import { apiRoute } from "@/middleware/api-handler";
+import { reviewLocation } from "@/modules/practices";
+import { apiRoute } from "@/platform/middleware/api-handler";
 
 /** /api/v1/locations/{id}/review – method → controller. */
 export default apiRoute({ PATCH: reviewLocation });
