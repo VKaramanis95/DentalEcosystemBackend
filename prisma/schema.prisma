@@ -92,6 +92,12 @@ model User {
   chairListingsReviewed  ChairListing[]           @relation("ChairListingReviewer")
   publicUsername         PublicUsername?          @relation("UsernameOwner")
   usernamesReviewed      PublicUsername[]         @relation("UsernameReviewer")
+  chairRentals           ChairRental[]            @relation("RentalRenter")
+  chairRentalsDecided    ChairRental[]            @relation("RentalDecider")
+  rentalReviewsWritten   RentalReview[]           @relation("ReviewAuthor")
+  rentalReviewsReceived  RentalReview[]           @relation("ReviewSubject")
+  chairRentalsCancelled  ChairRental[]            @relation("RentalCanceller")
+  rentalBlocks           RentalBlock[]
 
   @@index([accountType, status])
   @@map("users")
@@ -275,6 +281,8 @@ model Location {
   rejectionReason String?
   practiceLinks   DentistLocation[]
   chairs          ChairResource[]
+  openingHours    LocationOpeningHours[]
+  services        LocationService[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -326,6 +334,26 @@ enum ChairRateUnit {
   CALENDAR_MONTH
 }
 
+enum RentalReviewSubject {
+  RENTER
+  HOST
+}
+
+enum ChairRentalStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+  EXPIRED
+  CANCELLED
+}
+
+/// A side of a rental: the dentist renting, or the clinic owner hosting.
+enum RentalSide {
+  RENTER
+  HOST
+}
+
 enum ChairFacilityAvailability {
   INCLUDED
   EXTRA
@@ -340,6 +368,7 @@ model ChairResource {
   code       String
   type       ChairType     @default(STATION)
   listing    ChairListing?
+  rentals    ChairRental[]
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
@@ -510,4 +539,126 @@ model PublicUsername {
 
   @@index([state, submittedAt])
   @@map("public_usernames")
+}
+
+/// A dentist's request to rent a chair, and once accepted the rental itself (21 Dec 2026).
+/// The period is [startsAt, endsAt) in UTC, built from the address's local time; the price is frozen at request time.
+model ChairRental {
+  id             String            @id @default(uuid())
+  chairId        String
+  chair          ChairResource     @relation(fields: [chairId], references: [id], onDelete: Cascade)
+  renterId       String
+  renter         User              @relation("RentalRenter", fields: [renterId], references: [id], onDelete: Cascade)
+  unit           ChairRateUnit
+  startsAt       DateTime
+  endsAt         DateTime
+  /// Hours, days or calendar months.
+  quantity       Int
+  rateVersionId  String?
+  unitPriceMinor Int
+  totalMinor     Int
+  currency       String            @default("EUR")
+  taxIncluded    Boolean           @default(true)
+  message        String            @default("")
+  status         ChairRentalStatus @default(PENDING)
+  declineReason  String?
+  /// Declined by the platform because another request for the same time was accepted.
+  autoDeclined   Boolean           @default(false)
+  requestedAt    DateTime          @default(now())
+  decidedAt      DateTime?
+  decidedById    String?
+  decidedBy      User?             @relation("RentalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  reviews        RentalReview[]
+  /// An accepted rental cancelled by either side, at least 48 hours before it starts (22 Dec 2026).
+  cancelledAt    DateTime?
+  cancelledById  String?
+  cancelledBy    User?             @relation("RentalCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledSide  RentalSide?
+  cancelReason   String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([chairId, status, startsAt])
+  @@index([renterId, status])
+  @@index([cancelledById, cancelledSide, cancelledAt])
+  @@map("chair_rentals")
+}
+
+/// After a finished rental each side rates the other once, within 14 days (21 Dec 2026).
+/// A rating is shown once both sides have rated, or when the 14 days are over (`visibleAt`).
+model RentalReview {
+  id          String              @id @default(uuid())
+  rentalId    String
+  rental      ChairRental         @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User                @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  subjectId   String
+  subject     User                @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  /// RENTER: the owner rates the renter. HOST: the renter rates the owner who accepted.
+  subjectRole RentalReviewSubject
+  stars       Int
+  comment     String              @default("")
+  visibleAt   DateTime
+  createdAt   DateTime            @default(now())
+
+  @@unique([rentalId, subjectRole])
+  @@index([subjectId, subjectRole, visibleAt])
+  @@map("rental_reviews")
+}
+
+/// After the 3rd cancellation within 90 days a side is blocked for 14 days (22 Dec 2026):
+/// RENTER cannot send rental requests; HOST has all chairs hidden from Find a chair.
+model RentalBlock {
+  id        String     @id @default(uuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  side      RentalSide
+  until     DateTime
+  /// The cancellation that caused it.
+  rentalId  String?
+  createdAt DateTime   @default(now())
+
+  @@index([userId, side, until])
+  @@index([side, until])
+  @@map("rental_blocks")
+}
+
+/// Weekly opening hours of an address (22 Dec 2026): up to 2 intervals a day, e.g. 09:00–14:00 and 17:00–21:00.
+/// Times are minutes from midnight in the address's own timezone. A day with no rows is closed.
+model LocationOpeningHours {
+  id          String   @id @default(uuid())
+  locationId  String
+  location    Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// ISO weekday: 1 = Monday … 7 = Sunday.
+  weekday     Int
+  /// 0 for the first interval of the day, 1 for the second.
+  slot        Int
+  opensAt     Int
+  closesAt    Int
+
+  @@unique([locationId, weekday, slot])
+  @@map("location_opening_hours")
+}
+
+/// A service offered at an address, for patient appointments later (22 Dec 2026).
+/// Either a code from the fixed catalogue or a custom name; duration in minutes and an optional "from" price.
+model LocationService {
+  id              String   @id @default(uuid())
+  locationId      String
+  location        Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// Catalogue code (e.g. CLEANING), or null for a custom service.
+  code            String?
+  /// Custom services only.
+  customName      String?
+  durationMinutes Int
+  /// Price "from", in cents; null when not shown.
+  priceFromMinor  Int?
+  currency        String   @default("EUR")
+  position        Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([locationId, position])
+  @@index([code])
+  @@map("location_services")
 }

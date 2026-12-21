@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CreateClinicRequest, DecidePracticeRequest, LocationRequest, ReviewLocationRequest } from "@/modules/practices/dtos/practices.dto";
+import { CreateClinicRequest, LocationRequest, ReviewLocationRequest } from "@/modules/practices/dtos/practices.dto";
 
 const address = { addressLine1: "Κηφισίας 10", postalCode: "151 25", municipality: "Μαρούσι", chairCount: 2 };
 
@@ -22,10 +22,10 @@ describe("practice DTOs", () => {
     expect(CreateClinicRequest.safeParse({ publicName: "Smile" }).success).toBe(false);
   });
 
-  it("checks review and request decisions", () => {
+  it("checks premises review decisions", () => {
     expect(ReviewLocationRequest.safeParse({ decision: "APPROVED" }).success).toBe(true);
     expect(ReviewLocationRequest.safeParse({ decision: "REJECTED" }).success).toBe(false);
     expect(ReviewLocationRequest.safeParse({ decision: "REJECTED", reason: "Λάθος διεύθυνση" }).success).toBe(true);
-    expect(DecidePracticeRequest.safeParse({ decision: "REVOKED" }).success).toBe(false);
+    expect(LocationRequest.safeParse({ ...address, chairCount: 0 }).success).toBe(false);
   });
 });

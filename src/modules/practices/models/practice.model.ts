@@ -1,7 +1,5 @@
-import { ConflictError } from "@/platform/errors/app.errors";
 import {
   LocationNotPendingError,
-  PracticeLinkNotPendingError,
   PremisesRejectionReasonRequiredError,
 } from "../errors/practices.errors";
 
@@ -16,8 +14,8 @@ import {
  * - Each address declares how many chairs it has (decided 20 Dec 2026); the owner lists at most that many chairs.
  *   Raising the number sends the address back to PENDING so staff confirm it; lowering it does not.
  * - A rejection needs a reason the owner can act on.
- * - The owner's own link is APPROVED from the start. An associate's link starts PENDING and the owner decides.
- * - An associate may withdraw a request or leave; the owner may revoke an approved associate.
+ * - The owner's own link is APPROVED from the start. Associates (joining another dentist's practice) were removed
+ *   on 21 Dec 2026: a dentist works at another clinic by renting a chair there.
  */
 
 export const MAX_ORGANIZATION_NAME_LENGTH = 120;
@@ -39,7 +37,6 @@ export type PracticeSource = (typeof PRACTICE_SOURCES)[number];
 
 export const PRACTICE_APPROVAL_STATES = ["PENDING", "APPROVED", "DECLINED", "REVOKED", "WITHDRAWN"] as const;
 export type PracticeApprovalState = (typeof PRACTICE_APPROVAL_STATES)[number];
-export type PracticeDecision = "APPROVED" | "DECLINED";
 
 const oneLine = (value: string): string => value.trim().replace(/\s+/g, " ");
 const optional = (value: string | null | undefined): string | null => (value ? oneLine(value) || null : null);
@@ -248,11 +245,6 @@ export class PracticeLink {
     return { dentistId, locationId, source: "OWNED", approvalState: "APPROVED", requestedAt: now, decidedAt: now, decidedById: dentistId };
   }
 
-  /** An associate's request to practise at someone else's location. */
-  static request(dentistId: string, locationId: string, now: Date): NewPracticeLinkValues {
-    return { dentistId, locationId, source: "HOST_ASSIGNMENT", approvalState: "PENDING", requestedAt: now, decidedAt: null, decidedById: null };
-  }
-
   get id(): string { return this.props.id; }
   get dentistId(): string { return this.props.dentistId; }
   get locationId(): string { return this.props.locationId; }
@@ -264,37 +256,6 @@ export class PracticeLink {
 
   isActive(): boolean {
     return this.props.approvalState === "APPROVED";
-  }
-
-  /** Whether the dentist may send a new request (nothing open or approved for this location). */
-  canRequestAgain(): boolean {
-    return ["DECLINED", "REVOKED", "WITHDRAWN"].includes(this.props.approvalState);
-  }
-
-  /** A new request after an earlier one ended. */
-  reopen(now: Date): void {
-    if (!this.canRequestAgain()) throw new ConflictError("A request for this practice is already open or approved.");
-    Object.assign(this.props, { source: "HOST_ASSIGNMENT", approvalState: "PENDING", requestedAt: now, decidedAt: null, decidedById: null });
-  }
-
-  /** The location owner accepts or declines a pending request. */
-  decide(decision: PracticeDecision, ownerId: string, now: Date): void {
-    if (this.props.approvalState !== "PENDING") throw new PracticeLinkNotPendingError(this.props.approvalState);
-    Object.assign(this.props, { approvalState: decision, decidedAt: now, decidedById: ownerId });
-  }
-
-  /**
-   * Ends the link. The associate withdraws a pending request or leaves (WITHDRAWN);
-   * the owner revokes an approved associate (REVOKED). The owner's own link cannot end this way.
-   */
-  end(byDentistItself: boolean, actorId: string, now: Date): void {
-    if (this.props.source === "OWNED") throw new ConflictError("The owner's own practice link cannot be removed.");
-    const open = this.props.approvalState === "PENDING" || this.props.approvalState === "APPROVED";
-    if (!open) throw new PracticeLinkNotPendingError(this.props.approvalState);
-    if (!byDentistItself && this.props.approvalState === "PENDING") {
-      throw new ConflictError("Decline a pending request instead of revoking it.");
-    }
-    Object.assign(this.props, { approvalState: byDentistItself ? "WITHDRAWN" : "REVOKED", decidedAt: now, decidedById: actorId });
   }
 
   toSnapshot(): PracticeLinkProps {

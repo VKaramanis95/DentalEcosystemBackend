@@ -35,20 +35,6 @@ export class PremisesRejectionReasonRequiredError extends AppError {
   }
 }
 
-/** Only an open (PENDING or APPROVED) practice link can change (409). */
-export class PracticeLinkNotPendingError extends AppError {
-  constructor(state: string) {
-    super("PRACTICE_REQUEST_CLOSED", `This practice request is already ${state.toLowerCase()}.`, 409);
-  }
-}
-
-/** Requests go only to approved premises that the dentist does not own (409). */
-export class LocationNotOpenForRequestsError extends AppError {
-  constructor() {
-    super("LOCATION_NOT_AVAILABLE", "This practice cannot receive requests.", 409);
-  }
-}
-
 export class OrganizationNotFoundError extends NotFoundError {
   constructor() {
     super("Clinic");
@@ -61,22 +47,15 @@ export class LocationNotFoundError extends NotFoundError {
   }
 }
 
-export class PracticeLinkNotFoundError extends NotFoundError {
-  constructor() {
-    super("Practice request");
-  }
-}
-
 /**
  * Things that stop an address from being deactivated or deleted (409 LOCATION_IN_USE, details.blockers):
- * APPOINTMENTS and CHAIR_RENTALS (checked by the modules that own them, once they exist),
- * and for deletion also CHAIRS and ASSOCIATES.
+ * APPOINTMENTS and CHAIR_RENTALS (checked by the modules that own them, once they exist), and for deletion also CHAIRS.
  */
-export type LocationBlocker = "APPOINTMENTS" | "CHAIR_RENTALS" | "CHAIRS" | "ASSOCIATES";
+export type LocationBlocker = "APPOINTMENTS" | "CHAIR_RENTALS" | "CHAIRS";
 
 export class LocationInUseError extends AppError {
   constructor(blockers: LocationBlocker[], locationId: string) {
-    super("LOCATION_IN_USE", "This address still has appointments, rentals, chairs or associates.", 409, { blockers, locationId });
+    super("LOCATION_IN_USE", "This address still has appointments, rentals or chairs.", 409, { blockers, locationId });
   }
 }
 

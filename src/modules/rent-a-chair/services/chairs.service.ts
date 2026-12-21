@@ -1,5 +1,7 @@
+import type { OpeningDay } from "@/modules/practices";
 import { assertVerifiedDentist, type LocationSummary, type getOwnedLocation, type isLocationOwner } from "@/modules/practices";
 import { ChairCodeTakenError, ChairLimitReachedError, ChairNotFoundError } from "../errors/chairs.errors";
+import { ChairInUseError } from "../errors/rentals.errors";
 import { ForbiddenError } from "@/platform/errors/app.errors";
 import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/platform/validation/pagination";
 import type { RequestMeta } from "@/platform/utils/request-meta";
@@ -26,6 +28,14 @@ export interface ChairsServiceDeps {
   practices: { getOwnedLocation: typeof getOwnedLocation; isLocationOwner: typeof isLocationOwner };
   audit: AuditRecorder;
   runInTransaction: <T>(work: (tx: TransactionClient) => Promise<T>) => Promise<T>;
+  /** Whether the chair has waiting or current rentals (they block deleting it). */
+  hasActiveRentals?: (chairId: string, db: DbClient) => Promise<boolean>;
+  /** Visible host ratings of these owners (Find a chair shows them next to the username). */
+  hostRatings?: (userIds: string[]) => Promise<Map<string, { average: number | null; count: number }>>;
+  /** Hosts blocked for cancelling too often: their chairs are hidden from Find a chair. */
+  blockedHosts?: () => Promise<Set<string>>;
+  /** Opening hours of the addresses, shown with published chairs. */
+  openingHoursFor?: (locationIds: string[]) => Promise<Map<string, OpeningDay[]>>;
   now?: () => Date;
 }
 
@@ -80,9 +90,11 @@ export class ChairsService {
     const found = await this.deps.chairs.searchPublished({ facilities: query.facilities ?? [], excludeOwnerId: user.id, limit: CHAIR_SEARCH_CAP });
     const priceUnit = query.priceUnit ?? query.unit ?? "DAY";
     const priceOf = (item: PublishedChair) => currentRates(item.chair.rateVersions).find((rate) => rate.unit === priceUnit)?.priceMinor;
+    const blocked = (await this.deps.blockedHosts?.()) ?? new Set<string>();
     const matching = found.filter((item) => {
       const rates = currentRates(item.chair.rateVersions);
       if (!rates.length) return false;
+      if (item.hostId && blocked.has(item.hostId)) return false;
       if (query.q && !areaMatches(query.q, item.municipality, item.postalCode)) return false;
       if (query.unit && !rates.some((rate) => rate.unit === query.unit)) return false;
       if (query.maxPriceMinor !== undefined) {
@@ -95,14 +107,27 @@ export class ChairsService {
       matching.sort((a, b) => (priceOf(a) ?? Number.MAX_SAFE_INTEGER) - (priceOf(b) ?? Number.MAX_SAFE_INTEGER));
     }
     const { skip, take } = toSkipTake(query);
-    return { items: matching.slice(skip, skip + take), meta: buildPageMeta(query, matching.length) };
+    const page = matching.slice(skip, skip + take);
+    const ratings = (await this.deps.hostRatings?.(page.map((item) => item.hostId).filter((id): id is string => Boolean(id)))) ?? new Map();
+    const hours = (await this.deps.openingHoursFor?.([...new Set(page.map((item) => item.chair.locationId))])) ?? new Map<string, OpeningDay[]>();
+    return {
+      items: page.map((item) => ({
+        ...item,
+        hostRating: (item.hostId && ratings.get(item.hostId)) || { average: null, count: 0 },
+        openingHours: hours.get(item.chair.locationId) ?? [],
+      })),
+      meta: buildPageMeta(query, matching.length),
+    };
   }
 
   async findPublished(user: User, chairId: string): Promise<PublishedChair> {
     assertVerifiedDentist(user);
     const chair = await this.deps.chairs.findPublished(chairId, user.id);
     if (!chair) throw new ChairNotFoundError();
-    return chair;
+    if (chair.hostId && !chair.ownedBySearcher && (await this.deps.blockedHosts?.())?.has(chair.hostId)) throw new ChairNotFoundError();
+    const ratings = chair.hostId ? await this.deps.hostRatings?.([chair.hostId]) : undefined;
+    const hours = await this.deps.openingHoursFor?.([chair.chair.locationId]);
+    return { ...chair, hostRating: (chair.hostId && ratings?.get(chair.hostId)) || { average: null, count: 0 }, openingHours: hours?.get(chair.chair.locationId) ?? [] };
   }
 
   /** The address, if the user is a verified dentist who owns its clinic. */
@@ -189,10 +214,11 @@ export class ChairsService {
     });
   }
 
-  /** Removes the chair with its listing and prices (there are no rentals yet). */
+  /** Removes the chair with its listing, prices and past rentals; not while rentals are waiting or running (409 CHAIR_IN_USE). */
   async delete(user: User, chairId: string, meta: Partial<RequestMeta> = {}): Promise<void> {
     await this.deps.runInTransaction(async (tx) => {
       const { chair } = await this.ownedChair(user, chairId, tx);
+      if (await this.deps.hasActiveRentals?.(chair.id, tx)) throw new ChairInUseError();
       await this.deps.chairs.delete(chair.id, tx);
       await this.audit(AUDIT_ACTIONS.chairDeleted, user.id, chair.id, meta, { code: chair.code }, tx);
     });

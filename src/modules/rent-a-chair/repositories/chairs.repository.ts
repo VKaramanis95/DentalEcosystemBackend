@@ -1,3 +1,4 @@
+import type { OpeningDay } from "@/modules/practices";
 import type { LocationSummary, OrganizationSummary, PersonSummary } from "@/modules/practices";
 import type { Page } from "@/platform/validation/pagination";
 import { prisma } from "@/platform/database/db";
@@ -42,6 +43,12 @@ export interface PublishedChair {
   postalCode: string;
   /** The clinic owner's approved public username, or null (shown as anonymous). */
   hostUsername: string | null;
+  /** The first owner's user id (for their host rating; never sent to other dentists). */
+  hostId: string | null;
+  /** Visible ratings as a host; filled in by the service. */
+  hostRating?: { average: number | null; count: number };
+  /** The address's weekly opening hours; filled in by the service ([] when not set). */
+  openingHours?: OpeningDay[];
   /** Whether the person searching owns this clinic. */
   ownedBySearcher: boolean;
 }
@@ -170,6 +177,7 @@ function toPublished({ location, ...row }: PublicRow, viewerId: string): Publish
     municipality: location.municipality,
     postalCode: location.postalCode,
     hostUsername: owners[0]?.user.publicUsername?.approvedUsername ?? null,
+    hostId: owners[0]?.userId ?? null,
     ownedBySearcher: owners.some((owner) => owner.userId === viewerId),
   };
 }

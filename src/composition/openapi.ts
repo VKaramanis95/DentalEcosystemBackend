@@ -20,15 +20,16 @@ import {
   ClinicResponse,
   CreateClinicRequest,
   CreateClinicResponse,
-  DecidePracticeRequest,
   LocationRequest,
   LocationResponse,
   LocationReviewResponse,
   MyPracticeResponse,
-  PracticeLinkResponse,
-  PracticeRequestResponse,
-  PublicLocationResponse,
   ReviewLocationRequest,
+  LocationServiceResponse,
+  LocationServicesRequest,
+  OpeningHoursRequest,
+  OpeningHoursResponse,
+  ServiceCatalogResponse,
 } from "@/modules/practices";
 import {
   ChairResponse,
@@ -38,6 +39,12 @@ import {
   ReviewChairRequest,
   SetChairRatesRequest,
   UpdateChairRequest,
+  CreateRentalRequest,
+  CancelRentalRequest,
+  DeclineRentalRequest,
+  RateRentalRequest,
+  RentalResponse,
+  RentalStandingResponse,
 } from "@/modules/rent-a-chair";
 import { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameResponse, UsernameReviewResponse } from "@/modules/identity";
 import { MeResponse } from "@/modules/identity";
@@ -45,7 +52,7 @@ import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/paginati
 import { CHAIR_LISTING_STATES, CHAIR_RATE_UNITS } from "@/modules/rent-a-chair";
 import { USERNAME_PROBLEMS, USERNAME_STATES } from "@/modules/identity";
 import { LICENCE_STATUSES } from "@/modules/verification";
-import { PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "@/modules/practices";
+import { PREMISES_REVIEW_STATES } from "@/modules/practices";
 import { ACCOUNT_TYPES, PLATFORM_ROLES } from "@/modules/identity";
 
 /**
@@ -348,7 +355,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     delete: {
       tags: ["Practices"],
       summary: "Delete my clinic",
-      description: "Owner only. Deletes the clinic with all its addresses, for good. Only when no address has appointments, rented chairs, chairs or associates: delete the chairs and end the associates first (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). To only hide it, deactivate it instead.",
+      description: "Owner only. Deletes the clinic with all its addresses, for good. Only when no address has appointments, rented chairs or chairs: delete the chairs first (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). To only hide it, deactivate it instead.",
       security: signedIn,
       parameters: [idParam("Clinic id (UUID)")],
       responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404, 409) },
@@ -358,7 +365,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Practices"],
       summary: "Take my clinic off public view",
-      description: "Owner only (a valid licence is not needed). Deactivates every address of the clinic: they leave the practice search, their chairs leave Find a chair and no new practice requests arrive. Nothing changes if any address has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). Everything stays and can be turned on again.",
+      description: "Owner only (a valid licence is not needed). Deactivates every address of the clinic: their chairs leave Find a chair. Nothing changes if any address has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). Everything stays and can be turned on again.",
       security: signedIn,
       parameters: [idParam("Clinic id (UUID)")],
       responses: { "200": { description: "The clinic's addresses", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/Location" } })) }, ...errors(401, 403, 404, 409) },
@@ -385,20 +392,6 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "201": { description: "The address", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(400, 401, 403, 404) },
     },
   },
-  "/api/v1/locations": {
-    get: {
-      tags: ["Practices"],
-      summary: "Find a practice to work at",
-      description: "Verified dentists. Approved addresses only, matched on clinic name, municipality or postal code.",
-      security: signedIn,
-      parameters: [
-        { name: "q", in: "query", schema: { type: "string", maxLength: 80 } },
-        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
-        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
-      ],
-      responses: { "200": { description: "Approved practices", content: json(pageOf({ $ref: "#/components/schemas/PublicLocation" })) }, ...errors(400, 401, 403) },
-    },
-  },
   "/api/v1/locations/{id}": {
     patch: {
       tags: ["Practices"],
@@ -412,17 +405,64 @@ export const V1_PATHS: Record<string, JsonObject> = {
     delete: {
       tags: ["Practices"],
       summary: "Delete an address of my clinic",
-      description: "Owner only. Deletes the address for good. Only when it has no appointments, rented chairs, chairs or associates (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). The clinic's only address cannot be deleted: delete the clinic instead (`409 LAST_LOCATION`).",
+      description: "Owner only. Deletes the address for good. Only when it has no appointments, rented chairs or chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). The clinic's only address cannot be deleted: delete the clinic instead (`409 LAST_LOCATION`).",
       security: signedIn,
       parameters: [idParam("Address id (UUID)")],
       responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/locations/{id}/hours": {
+    get: {
+      tags: ["Practices"],
+      summary: "Opening hours of an address",
+      description: "Clinic owner. The week in the address's own timezone; days not listed are closed.",
+      security: signedIn,
+      parameters: [idParam("Location id (UUID)")],
+      responses: { "200": { description: "The week", content: json(dataOf({ $ref: "#/components/schemas/OpeningHours" })) }, ...errors(401, 403, 404) },
+    },
+    put: {
+      tags: ["Practices"],
+      summary: "Set the opening hours",
+      description: "Clinic owner (verified). Replaces the whole week: per weekday (1 = Monday … 7 = Sunday) up to 2 intervals, HH:MM in 5-minute steps, closing after opening, no overlap (e.g. 09:00–14:00 and 17:00–21:00). Holidays and exceptions are not supported yet. Does not send the address back to review. 400 `OPENING_HOURS_INVALID` (`details.reason`: WEEKDAY, DUPLICATE_DAY, TOO_MANY_INTERVALS, TIME, STEP, ORDER, OVERLAP; `details.weekday`).",
+      security: signedIn,
+      parameters: [idParam("Location id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/OpeningHoursRequest" }) },
+      responses: { "200": { description: "The saved week", content: json(dataOf({ $ref: "#/components/schemas/OpeningHours" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/locations/{id}/services": {
+    get: {
+      tags: ["Practices"],
+      summary: "Services of an address",
+      description: "Clinic owner. In display order.",
+      security: signedIn,
+      parameters: [idParam("Location id (UUID)")],
+      responses: { "200": { description: "Services", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/LocationService" } })) }, ...errors(401, 403, 404) },
+    },
+    put: {
+      tags: ["Practices"],
+      summary: "Set the services",
+      description: "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps and an optional price from (cents). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
+      security: signedIn,
+      parameters: [idParam("Location id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocationServicesRequest" }) },
+      responses: { "200": { description: "The saved services", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/LocationService" } })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/service-catalog": {
+    get: {
+      tags: ["Practices"],
+      summary: "Catalogue of dental services",
+      description: "Fixed codes with a suggested duration; the apps translate the names.",
+      security: signedIn,
+      responses: { "200": { description: "Catalogue", content: json(dataOf({ $ref: "#/components/schemas/ServiceCatalog" })) }, ...errors(401) },
     },
   },
   "/api/v1/locations/{id}/deactivate": {
     post: {
       tags: ["Practices"],
       summary: "Take an address off public view",
-      description: "Owner only (a valid licence is not needed). The address leaves the practice search, its chairs leave Find a chair and it receives no new practice requests; associates, chairs and the review state stay. Not while it has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)).",
+      description: "Owner only (a valid licence is not needed). Its chairs leave Find a chair; chairs and the review state stay. Not while it has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)).",
       security: signedIn,
       parameters: [idParam("Address id (UUID)")],
       responses: { "200": { description: "The address (`active: false`)", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(401, 403, 404, 409) },
@@ -436,45 +476,6 @@ export const V1_PATHS: Record<string, JsonObject> = {
       security: signedIn,
       parameters: [idParam("Address id (UUID)")],
       responses: { "200": { description: "The address (`active: true`)", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(401, 403, 404) },
-    },
-  },
-  "/api/v1/locations/{id}/practice-requests": {
-    post: {
-      tags: ["Practices"],
-      summary: "Ask to work at a practice",
-      description: "Verified dentists. Only an approved address of a clinic the dentist does not own (409 `LOCATION_NOT_AVAILABLE`). The clinic owner approves or declines. 409 `CONFLICT` if a request is already open or approved.",
-      security: signedIn,
-      parameters: [idParam("Address id (UUID)")],
-      responses: { "201": { description: "The request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(401, 403, 404, 409) },
-    },
-  },
-  "/api/v1/practice-requests": {
-    get: {
-      tags: ["Practices"],
-      summary: "Requests and associates at my clinics",
-      description: "Clinic owners. Without `state`, every state except withdrawn.",
-      security: signedIn,
-      parameters: [{ name: "state", in: "query", schema: { type: "string", enum: [...PRACTICE_APPROVAL_STATES] } }],
-      responses: { "200": { description: "Requests", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/PracticeRequest" } })) }, ...errors(400, 401, 403) },
-    },
-  },
-  "/api/v1/practice-requests/{id}": {
-    patch: {
-      tags: ["Practices"],
-      summary: "Approve or decline a request",
-      description: "Owner of the practice only; the request must be PENDING (409 `PRACTICE_REQUEST_CLOSED`).",
-      security: signedIn,
-      parameters: [idParam("Request id (UUID)")],
-      requestBody: { required: true, content: json({ $ref: "#/components/schemas/DecidePracticeRequest" }) },
-      responses: { "200": { description: "The request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(400, 401, 403, 404, 409) },
-    },
-    delete: {
-      tags: ["Practices"],
-      summary: "Withdraw, leave or revoke",
-      description: "The dentist withdraws their request or leaves the practice (WITHDRAWN); the owner revokes an approved associate (REVOKED). The owner's own link cannot be removed (409).",
-      security: signedIn,
-      parameters: [idParam("Request id (UUID)")],
-      responses: { "200": { description: "The ended request", content: json(dataOf({ $ref: "#/components/schemas/PracticeLink" })) }, ...errors(401, 403, 404, 409) },
     },
   },
   "/api/v1/locations/reviews": {
@@ -531,6 +532,118 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/PublicChair" })) }, ...errors(401, 403, 404) },
     },
   },
+  "/api/v1/chair-listings/{id}/rentals": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Ask to rent a chair",
+      description: "Verified dentists, for a published chair of another clinic. The period is in the address\u2019s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = whole days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). It must start in the future (within a year) and be at least the chair\u2019s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateRentalRequest" }) },
+      responses: { "201": { description: "The request (PENDING)", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/rentals/mine": {
+    get: {
+      tags: ["Chair rentals"],
+      summary: "My requests and rentals",
+      description: "As the renter, earliest start first. A waiting request that has started is shown as EXPIRED. Before acceptance only the municipality and the owner\u2019s username are shown; after acceptance also the clinic, exact address, phone and the owner\u2019s name and email.",
+      security: signedIn,
+      parameters: [
+        { name: "status", in: "query", description: "Comma-separated statuses, e.g. `PENDING,ACCEPTED`. Leave empty for all.", schema: { type: "string" } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Rentals", content: json(pageOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/rentals/incoming": {
+    get: {
+      tags: ["Chair rentals"],
+      summary: "Requests and rentals of my chairs",
+      description: "As a clinic owner: who asked for or rented which chair, when and for how much. The renter\u2019s username, rating as a renter (`renter.rating`) and verified licence are shown; name and email after acceptance.",
+      security: signedIn,
+      parameters: [
+        { name: "status", in: "query", description: "Comma-separated statuses, e.g. `PENDING`. Leave empty for all.", schema: { type: "string" } },
+        { name: "chairId", in: "query", description: "Only this chair", schema: { type: "string", format: "uuid" } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Rentals", content: json(pageOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/rentals/{id}": {
+    get: {
+      tags: ["Chair rentals"],
+      summary: "One rental",
+      description: "For its renter or an owner of the clinic; others get 404.",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      responses: { "200": { description: "The rental", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(401, 404) },
+    },
+  },
+  "/api/v1/rentals/{id}/accept": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Accept a request",
+      description: "Verified clinic owner, while the request waits and has not started. 409 `CHAIR_NOT_AVAILABLE` if the time was given to someone else, `RENTAL_STATE` if it no longer waits. Other waiting requests for overlapping times are declined automatically (`meta.autoDeclined` = how many).",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      responses: { "200": { description: "The rental (ACCEPTED)", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/rentals/{id}/cancel": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Cancel an accepted rental",
+      description: "The renter or the clinic owner, up to 48 hours before the start (`cancel.deadline`); an optional reason without contact details. The time becomes free again. The 3rd cancellation by the same person on the same side within 90 days blocks that side for 14 days: as renter, no new requests (403 `RENTAL_BLOCKED`, `details.until`); as host, every chair is hidden from Find a chair. `meta.standing` gives the count after this cancellation. 409 `RENTAL_CANCEL_TOO_LATE` (`details.deadline`), `RENTAL_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      requestBody: { required: false, content: json({ $ref: "#/components/schemas/CancelRentalRequest" }) },
+      responses: { "200": { description: "The rental (CANCELLED)", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/rentals/standing": {
+    get: {
+      tags: ["Chair rentals"],
+      summary: "My cancellations and blocks",
+      description: "Cancellations within the last 90 days as renter and as host, the limit (3) and the end of any 14-day block in force.",
+      security: signedIn,
+      responses: { "200": { description: "Renter and host standing", content: json(dataOf({ $ref: "#/components/schemas/RentalStanding" })) }, ...errors(401) },
+    },
+  },
+  "/api/v1/rentals/{id}/decline": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Decline a request",
+      description: "Clinic owner, while the request waits; an optional reason the requester sees (no contact details).",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      requestBody: { required: false, content: json({ $ref: "#/components/schemas/DeclineRentalRequest" }) },
+      responses: { "200": { description: "The rental (DECLINED)", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/rentals/{id}/review": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Rate the other side",
+      description: "After an accepted rental has ended, the renter rates the owner who accepted (as host) and the owner rates the renter, once each, within 14 days: 1–5 stars and an optional comment without contact details. A rating is shown once both sides have rated, or when the 14 days are over (`review.theirsWaiting` until then). 409 `RENTAL_REVIEW_NOT_ALLOWED` (`details.reason`: NOT_ACCEPTED, NOT_FINISHED, WINDOW_CLOSED), `RENTAL_REVIEW_EXISTS`.",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/RateRentalRequest" }) },
+      responses: { "200": { description: "The rental with your rating", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/rentals/{id}/withdraw": {
+    post: {
+      tags: ["Chair rentals"],
+      summary: "Withdraw my request",
+      description: "The requester, while it waits.",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      responses: { "200": { description: "The rental (WITHDRAWN)", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(401, 404, 409) },
+    },
+  },
   "/api/v1/locations/{id}/chairs": {
     get: {
       tags: ["Chairs"],
@@ -563,10 +676,10 @@ export const V1_PATHS: Record<string, JsonObject> = {
     delete: {
       tags: ["Chairs"],
       summary: "Delete a chair",
-      description: "Removes the chair, its listing and its price history.",
+      description: "Removes the chair, its listing, its price history and its past rentals. 409 `CHAIR_IN_USE` while rental requests wait or a rental has not ended.",
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
-      responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404) },
+      responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404, 409) },
     },
   },
   "/api/v1/chairs/{id}/rates": {
@@ -752,6 +865,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Chairs", description: "Clinic owners list chairs for rent (published at once, checked by staff afterwards)" },
       { name: "Admin – chairs", description: "Verification admins check published chair listings, and deactivate or reactivate them" },
       { name: "Find a chair", description: "Verified dentists search published chairs of other clinics" },
+      { name: "Chair rentals", description: "Verified dentists ask to rent a chair by the hour, day or month; clinic owners accept or decline" },
       { name: "Admin – usernames", description: "Verification admins approve public usernames" },
       { name: "System", description: "Health" },
     ],
@@ -773,11 +887,14 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         Clinic: schema(ClinicResponse),
         CreateClinic: schema(CreateClinicResponse),
         Location: schema(LocationResponse),
-        PublicLocation: schema(PublicLocationResponse),
         MyPractice: schema(MyPracticeResponse),
-        PracticeLink: schema(PracticeLinkResponse),
-        PracticeRequest: schema(PracticeRequestResponse),
         LocationReview: schema(LocationReviewResponse),
+        OpeningHoursRequest: schema(OpeningHoursRequest),
+        OpeningHours: schema(OpeningHoursResponse),
+        LocationServicesRequest: schema(LocationServicesRequest),
+        LocationService: schema(LocationServiceResponse),
+        ServiceCatalog: schema(ServiceCatalogResponse),
+
         Chair: schema(ChairResponse),
         ChairReview: schema(ChairReviewResponse),
         CreateChairRequest: schema(CreateChairRequest, "input"),
@@ -785,6 +902,12 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         SetChairRatesRequest: schema(SetChairRatesRequest, "input"),
         ReviewChairRequest: schema(ReviewChairRequest),
         PublicChair: schema(PublicChairResponse),
+        CreateRentalRequest: schema(CreateRentalRequest),
+        DeclineRentalRequest: schema(DeclineRentalRequest),
+        CancelRentalRequest: schema(CancelRentalRequest),
+        RentalStanding: schema(RentalStandingResponse),
+        RateRentalRequest: schema(RateRentalRequest),
+        Rental: schema(RentalResponse),
         Username: schema(UsernameResponse),
         MyUsername: schema(MyUsernameResponse),
         UsernameReview: schema(UsernameReviewResponse),
@@ -793,7 +916,6 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         CreateClinicRequest: schema(CreateClinicRequest, "input"),
         ClinicNamesRequest: schema(ClinicNamesRequest, "input"),
         LocationRequest: schema(LocationRequest, "input"),
-        DecidePracticeRequest: schema(DecidePracticeRequest),
         ReviewLocationRequest: schema(ReviewLocationRequest),
         MyDentistProfile: schema(MyDentistProfileResponse),
         DentistProfileRequest: schema(DentistProfileRequest, "input"),

@@ -53,6 +53,9 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
 - Chair limit (20 Dec 2026): every clinic address declares its number of chairs (1–30), checked by the admin in the premises review; raising it sends the address back to review. The owner can list at most that many chairs there, so publishing needs no admin approval. Existing addresses got the number of chairs they already list (at least 1).
 - Chair deactivation (20 Dec 2026): staff can deactivate a published chair with a reason; the owner can edit it but cannot publish it again; only staff reactivate it. The description (20+ characters) is required when the chair is added.
 - Taking a clinic off public view (20 Dec 2026): the owner can deactivate an address or the whole clinic, and reactivate it, but not while it has appointments with patients or rented chairs (checked once those features exist). Delete is permanent and only when nothing is attached (no appointments, rentals, chairs or associates).
+- Associates removed (21 Dec 2026): a dentist works at another clinic by renting a chair there, so asking to join another dentist's practice (search practices, practice requests, approve/decline/revoke) was removed from the API and the site. Old associate links were deleted; only the owners' own links stay.
+- Chair rentals (21 Dec 2026): requests by the hour, day or calendar month with the chair's minimum; the price is frozen at request; the owner accepts or declines and overlapping waiting requests are declined automatically; unanswered requests expire at the start; names, clinic, exact address and contact are shown only after acceptance. Waiting or current rentals block deleting the chair and deactivating or deleting the address. Payments and cancelling an accepted rental come later.
+- Rental ratings (21 Dec 2026): after an accepted rental ends, both sides rate each other once within 14 days (1–5 stars, optional comment); a rating is shown once both have rated or the 14 days are over. Requests show the requester's username and rating as a renter; Find a chair shows the owner's rating as a host.
 - Facilities come from a fixed list (suction, sterilisation, X-ray, micromotor, assistant, parking …), each included or an extra with a fixed price.
 
 ## Pending approval
@@ -61,3 +64,12 @@ Where this file conflicts with the v2.5 specification, this file wins (AGENTS.md
 - Auth rate limits per IP: sign-in 5/min, sign-up 3/min, password reset and resend verification 3 per 5 min.
 - Email provider and email wording/language.
 - User deletion is permanent (as in NestJS); GDPR closure/anonymization may replace it later.
+
+## 2026-12-22 – Cancelling accepted rentals
+Both sides may cancel up to 48 hours before the start. To stop abuse, the 3rd cancellation within 90 days blocks that side for 14 days: a renter cannot request chairs; a host has all chairs hidden. Accepted rentals are kept. Payments are postponed.
+
+## 2026-12-22 – Opening hours and services per address
+Weekly hours with up to two intervals a day (a break at midday is common). Services from a fixed catalogue plus custom ones, with duration and a "from" price. Holidays, exceptions and per-dentist hours are left for later.
+
+## 2026-12-21 – Only clinic opening hours
+Hourly rentals outside the clinic's opening hours are refused rather than stretching the clinic's hours. Each dentist's own hours were built and then withdrawn the same day at the owner's request, to keep the product simple: patients will book within the clinic's opening hours (and, for a renter, within the rental).

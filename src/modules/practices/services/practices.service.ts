@@ -3,10 +3,8 @@ import {
   LastLocationError,
   LocationInUseError,
   LocationNotFoundError,
-  LocationNotOpenForRequestsError,
   NotClinicOwnerError,
   OrganizationNotFoundError,
-  PracticeLinkNotFoundError,
   ProfessionalNotVerifiedError,
   type LocationBlocker,
 } from "../errors/practices.errors";
@@ -15,10 +13,7 @@ import type { RequestMeta } from "@/platform/utils/request-meta";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import {
   Location,
-  PracticeLink,
   type LocationInput,
-  type PracticeApprovalState,
-  type PracticeDecision,
   type PremisesDecision,
   type PremisesReviewState,
 } from "../models/practice.model";
@@ -26,10 +21,8 @@ import type { UserRead as User } from "@/modules/identity";
 import { assertHasPermission } from "@/modules/identity";
 import type {
   LocationReviewItem,
-  LocationWithOrganization,
   MyPractice,
   OrganizationRecord,
-  PracticeRequestView,
   PracticesRepository,
 } from "../repositories/practices.repository";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
@@ -59,9 +52,10 @@ const cleanNames = (names: ClinicNames) => ({ publicName: oneLine(names.publicNa
 
 /**
  * Clinics and where dentists practise (decided 19 Dec 2026, following the specification):
- * - Only dentists with a VERIFIED licence create clinics, add addresses, request to practise or decide requests.
+ * - Only dentists with a VERIFIED licence create clinics and add addresses.
  * - A new or moved address is private until an admin approves the premises (verification.review).
- * - Working at another dentist's practice: the dentist requests, the clinic owner approves or declines.
+ * - Associates (asking to join another dentist's practice) were removed on 21 Dec 2026: a dentist works at
+ *   another clinic by renting a chair there.
  * - Every change is in the audit log.
  */
 export class PracticesService {
@@ -106,7 +100,7 @@ export class PracticesService {
 
   // ── The dentist's own clinics and practices ───────────────────────────────
 
-  /** All practices of the dentist (owned, associate, requests). Readable without verification, e.g. after a licence lapses. */
+  /** The dentist's own clinic addresses. Readable without verification, e.g. after a licence lapses. */
   async listMine(user: User): Promise<MyPractice[]> {
     if (user.accountType !== "DENTIST") throw new ProfessionalNotVerifiedError();
     return this.deps.practices.listMyPractices(user.id);
@@ -162,24 +156,29 @@ export class PracticesService {
 
   // ── Taking a clinic off public view, or deleting it (20 Dec 2026) ─────────
 
+  private readonly addedUsageChecks: LocationUsageCheck[] = [];
+
+  /** Lets another module (rent-a-chair, later appointments) report that an address is in use. */
+  addUsageCheck(check: LocationUsageCheck): void {
+    this.addedUsageChecks.push(check);
+  }
+
   /** Appointments, rentals and other uses reported by other modules. */
   private async activeUse(locationId: string, db: DbClient): Promise<LocationBlocker[]> {
-    const found = await Promise.all((this.deps.usageChecks ?? []).map((check) => check(locationId, db)));
+    const checks = [...(this.deps.usageChecks ?? []), ...this.addedUsageChecks];
+    const found = await Promise.all(checks.map((check) => check(locationId, db)));
     return [...new Set(found.flat())];
   }
 
-  /** Everything that stops a deletion: active use, chairs, associates. */
+  /** Everything that stops a deletion: active use (appointments, rentals) and chairs. */
   private async deleteBlockers(locationId: string, db: DbClient): Promise<LocationBlocker[]> {
     const blockers = await this.activeUse(locationId, db);
-    const { chairs, associates } = await this.deps.practices.locationUsage(locationId, db);
-    if (chairs > 0) blockers.push("CHAIRS");
-    if (associates > 0) blockers.push("ASSOCIATES");
+    if ((await this.deps.practices.countChairs(locationId, db)) > 0) blockers.push("CHAIRS");
     return blockers;
   }
 
   /**
-   * The owner takes an address off public view (hidden from searches, its chairs hidden from Find a chair, no new
-   * practice requests) or shows it again. Not while it has appointments or rented chairs (409 LOCATION_IN_USE).
+   * The owner takes an address off public view (its chairs hidden from Find a chair) or shows it again. Not while it has appointments or rented chairs (409 LOCATION_IN_USE).
    * Allowed without a valid licence, so a dentist can always hide their clinic.
    */
   async setLocationActive(user: User, locationId: string, active: boolean, meta: Partial<RequestMeta> = {}): Promise<Location> {
@@ -223,7 +222,7 @@ export class PracticesService {
 
   /**
    * Deletes an address for good. Only when nothing is attached: no appointments or rentals, no chairs
-   * (delete them first) and no associates (end their links first). The clinic's last address: delete the clinic.
+   * (delete them first). The clinic's last address: delete the clinic.
    */
   async deleteLocation(user: User, locationId: string, meta: Partial<RequestMeta> = {}): Promise<void> {
     await this.deps.runInTransaction(async (tx) => {
@@ -248,79 +247,6 @@ export class PracticesService {
       }
       await this.deps.practices.deleteOrganization(organizationId, tx);
       await this.audit(AUDIT_ACTIONS.clinicDeleted, user.id, "organization", organizationId, meta, { locations: locations.length }, tx);
-    });
-  }
-
-  // ── Working at another dentist's practice ────────────────────────────────
-
-  /** Approved practices a verified dentist can ask to join. */
-  async searchLocations(user: User, query: PageRequest & { q?: string }): Promise<{ items: LocationWithOrganization[]; meta: PageMeta }> {
-    assertVerifiedDentist(user);
-    const { items, total } = await this.deps.practices.searchApprovedLocations({ q: query.q, ...toSkipTake(query) });
-    return { items, meta: buildPageMeta(query, total) };
-  }
-
-  /** Asks the owner for permission to practise at an approved location (a new request, or again after it ended). */
-  async requestToPractise(user: User, locationId: string, meta: Partial<RequestMeta> = {}): Promise<PracticeLink> {
-    assertVerifiedDentist(user);
-    return this.deps.runInTransaction(async (tx) => {
-      const location = await this.deps.practices.findLocation(locationId, tx);
-      if (!location) throw new LocationNotFoundError();
-      if (!location.isPublic()) throw new LocationNotOpenForRequestsError();
-      const organization = await this.deps.practices.findOrganization(location.organizationId, tx);
-      if (!organization || organization.ownerIds.includes(user.id)) throw new LocationNotOpenForRequestsError();
-
-      const existing = await this.deps.practices.findLink(user.id, locationId, tx);
-      let link: PracticeLink;
-      if (existing) {
-        existing.reopen(this.now());
-        await this.deps.practices.saveLink(existing, tx);
-        link = existing;
-      } else {
-        link = await this.deps.practices.createLink(PracticeLink.request(user.id, locationId, this.now()), tx);
-      }
-      await this.audit(AUDIT_ACTIONS.practiceRequested, user.id, "dentist_location", link.id, meta, { locationId }, tx);
-      return link;
-    });
-  }
-
-  /** Requests and associates at the owner's locations (all open states unless one is given). */
-  async listRequests(user: User, state?: PracticeApprovalState): Promise<PracticeRequestView[]> {
-    assertVerifiedDentist(user);
-    return this.deps.practices.listRequestsForOwner(user.id, state);
-  }
-
-  /** The owner accepts or declines a pending request. */
-  async decideRequest(user: User, linkId: string, decision: PracticeDecision, meta: Partial<RequestMeta> = {}): Promise<PracticeLink> {
-    assertVerifiedDentist(user);
-    return this.deps.runInTransaction(async (tx) => {
-      const link = await this.deps.practices.findLinkById(linkId, tx);
-      if (!link) throw new PracticeLinkNotFoundError();
-      await this.ownedLocation(user, link.locationId, tx);
-      link.decide(decision, user.id, this.now());
-      await this.deps.practices.saveLink(link, tx);
-      await this.audit(AUDIT_ACTIONS.practiceDecided, user.id, "dentist_location", link.id, meta, { decision, dentistId: link.dentistId }, tx);
-      return link;
-    });
-  }
-
-  /**
-   * Ends an associate link: the dentist withdraws their request or leaves (allowed even if their licence lapsed),
-   * or the owner revokes an approved associate.
-   */
-  async endPractice(user: User, linkId: string, meta: Partial<RequestMeta> = {}): Promise<PracticeLink> {
-    return this.deps.runInTransaction(async (tx) => {
-      const link = await this.deps.practices.findLinkById(linkId, tx);
-      if (!link) throw new PracticeLinkNotFoundError();
-      const byDentistItself = link.dentistId === user.id;
-      if (!byDentistItself) {
-        assertVerifiedDentist(user);
-        await this.ownedLocation(user, link.locationId, tx);
-      }
-      link.end(byDentistItself, user.id, this.now());
-      await this.deps.practices.saveLink(link, tx);
-      await this.audit(AUDIT_ACTIONS.practiceEnded, user.id, "dentist_location", link.id, meta, { state: link.approvalState }, tx);
-      return link;
     });
   }
 

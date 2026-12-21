@@ -20,7 +20,6 @@ import type {
   LocationWithOrganization,
   MyPractice,
   OrganizationRecord,
-  PracticeRequestView,
   PracticesRepository,
 } from "@/modules/practices/repositories/practices.repository";
 import type { DentistProfilesRepository } from "@/modules/profiles/repositories/dentist-profiles.repository";
@@ -30,6 +29,10 @@ import type { SessionsRepository } from "@/modules/identity/repositories/session
 import type { StaffRolesRepository } from "@/modules/identity/repositories/staff-roles.repository";
 import type { UserListQuery, UsersRepository } from "@/modules/identity/repositories/users.repository";
 import type { AuditEntry, AuditRecorder } from "@/platform/audit/audit.types";
+import { ChairRental, type NewRentalProps, type RentalSide, type RentalStatus } from "@/modules/rent-a-chair/models/rental.model";
+import type { RentalListQuery, RentalParty, RentalView, RentalsRepository } from "@/modules/rent-a-chair/repositories/rentals.repository";
+import type { ReviewsRepository } from "@/modules/rent-a-chair/repositories/reviews.repository";
+import type { NewReviewProps, RatingSummary, ReviewProps, ReviewSubject } from "@/modules/rent-a-chair/models/review.model";
 
 /** In-memory test doubles for repositories and the audit recorder. */
 
@@ -197,9 +200,8 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   async listOrganizationLocations(organizationId: string) {
     return [...this.locations.values()].filter((location) => location.organizationId === organizationId).map((location) => Location.fromPersistence(location.toSnapshot()));
   }
-  async locationUsage(locationId: string) {
-    const associates = [...this.links.values()].filter((link) => link.locationId === locationId && link.source !== "OWNED" && ["PENDING", "APPROVED"].includes(link.approvalState)).length;
-    return { chairs: this.chairsAt(locationId), associates };
+  async countChairs(locationId: string) {
+    return this.chairsAt(locationId);
   }
   async deleteLocation(id: string) {
     this.locations.delete(id);
@@ -213,14 +215,6 @@ export class InMemoryPracticesRepository implements PracticesRepository {
     const { id, publicName, legalName } = this.organizations.get(location.organizationId)!;
     return { location, organization: { id, publicName, legalName } };
   }
-  async searchApprovedLocations({ q, skip, take }: { q?: string; skip: number; take: number }): Promise<Page<LocationWithOrganization>> {
-    const text = q?.trim().toLowerCase() ?? "";
-    const matching = [...this.locations.values()]
-      .filter((location) => location.isPublic())
-      .map((location) => this.withOrganization(location))
-      .filter(({ location, organization }) => !text || organization.publicName.toLowerCase().includes(text) || location.municipality.toLowerCase().includes(text) || location.postalCode.startsWith(text));
-    return { items: matching.slice(skip, skip + take), total: matching.length };
-  }
   async listLocationsForReview({ state, skip, take }: { state?: PremisesReviewState; skip: number; take: number }): Promise<Page<LocationReviewItem>> {
     const matching = [...this.locations.values()]
       .filter((location) => !state || location.reviewState === state)
@@ -229,10 +223,6 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   }
   private person(id: string): PersonSummary {
     return this.people.get(id) ?? { id, firstName: null, lastName: null, name: id, email: `${id}@example.com` };
-  }
-  async findLinkById(id: string) {
-    const link = this.links.get(id);
-    return link ? PracticeLink.fromPersistence(link.toSnapshot()) : null;
   }
   async findLink(dentistId: string, locationId: string) {
     const link = [...this.links.values()].find((item) => item.dentistId === dentistId && item.locationId === locationId);
@@ -243,23 +233,14 @@ export class InMemoryPracticesRepository implements PracticesRepository {
     this.links.set(link.id, link);
     return PracticeLink.fromPersistence(link.toSnapshot());
   }
-  async saveLink(link: PracticeLink) {
-    this.links.set(link.id, PracticeLink.fromPersistence(link.toSnapshot()));
-  }
   async listMyPractices(dentistId: string): Promise<MyPractice[]> {
     return [...this.links.values()]
-      .filter((link) => link.dentistId === dentistId && link.approvalState !== "WITHDRAWN")
+      .filter((link) => link.dentistId === dentistId && link.source === "OWNED")
       .map((link) => {
         const location = this.locations.get(link.locationId)!;
         const view = this.withOrganization(location);
         return { ...view, link, isOwner: this.organizations.get(location.organizationId)!.ownerIds.includes(dentistId) };
       });
-  }
-  async listRequestsForOwner(ownerId: string, state: PracticeApprovalState | undefined): Promise<PracticeRequestView[]> {
-    return [...this.links.values()]
-      .filter((link) => link.source !== "OWNED" && (state ? link.approvalState === state : link.approvalState !== "WITHDRAWN"))
-      .filter((link) => this.organizations.get(this.locations.get(link.locationId)!.organizationId)!.ownerIds.includes(ownerId))
-      .map((link) => ({ ...this.withOrganization(this.locations.get(link.locationId)!), link, dentist: this.person(link.dentistId) }));
   }
 }
 
@@ -315,7 +296,7 @@ export class InMemoryChairsRepository implements ChairsRepository {
     const location = await this.practices.findLocation(chair.locationId);
     if (!location?.isPublic() || chair.listing.state !== "PUBLISHED") return null;
     const owners = (await this.practices.findOrganization(location.organizationId))!.ownerIds;
-    return { chair: this.copy(chair), municipality: location.municipality, postalCode: location.postalCode, hostUsername: this.hostUsernames.get(owners[0] ?? "") ?? null, ownedBySearcher: owners.includes(viewerId) };
+    return { chair: this.copy(chair), municipality: location.municipality, postalCode: location.postalCode, hostUsername: this.hostUsernames.get(owners[0] ?? "") ?? null, hostId: owners[0] ?? null, ownedBySearcher: owners.includes(viewerId) };
   }
   async searchPublished({ facilities, excludeOwnerId, limit }: PublishedChairQuery) {
     const found: PublishedChair[] = [];
@@ -377,5 +358,132 @@ export class InMemoryUsernamesRepository implements UsernamesRepository {
       })),
       total: all.length,
     };
+  }
+}
+
+/** In-memory rentals; ids are "rental-1", "rental-2", … People default to a verified dentist named after their id. */
+export class InMemoryRentalsRepository implements RentalsRepository {
+  private rentals = new Map<string, ChairRental>();
+  private seq = 0;
+  locks: string[] = [];
+  people = new Map<string, Partial<RentalParty>>();
+
+  constructor(private readonly chairs: InMemoryChairsRepository, private readonly practices: InMemoryPracticesRepository) {}
+
+  private party(id: string): RentalParty {
+    return { id, firstName: null, lastName: null, name: `Dr ${id.slice(0, 4)}`, email: `${id.slice(0, 4)}@test.gr`, username: null, verificationStatus: "VERIFIED", ...this.people.get(id) };
+  }
+  private copy(rental: ChairRental): ChairRental {
+    return ChairRental.fromPersistence(rental.toSnapshot());
+  }
+  async create(props: NewRentalProps) {
+    this.seq += 1;
+    const rental = ChairRental.fromPersistence({ ...props, id: `rental-${this.seq}` });
+    this.rentals.set(rental.id, rental);
+    return this.copy(rental);
+  }
+  async save(rental: ChairRental) {
+    this.rentals.set(rental.id, this.copy(rental));
+  }
+  async findById(id: string) {
+    const rental = this.rentals.get(id);
+    return rental ? this.copy(rental) : null;
+  }
+  async findView(id: string): Promise<RentalView | null> {
+    const rental = this.rentals.get(id);
+    if (!rental) return null;
+    const chair = (await this.chairs.findById(rental.chairId))!;
+    const location = (await this.practices.findLocation(chair.locationId))!;
+    const organization = (await this.practices.findOrganization(location.organizationId))!;
+    return {
+      rental: this.copy(rental),
+      chair: { id: chair.id, code: chair.code },
+      location: location.toSnapshot(),
+      organization: { id: organization.id, publicName: organization.publicName, legalName: organization.legalName },
+      owners: organization.ownerIds.map((ownerId) => this.party(ownerId)),
+      renter: this.party(rental.renterId),
+    };
+  }
+  async list({ renterId, ownerId, statuses, chairId, skip, take }: RentalListQuery): Promise<Page<RentalView>> {
+    const views: RentalView[] = [];
+    for (const rental of this.rentals.values()) {
+      if (renterId && rental.renterId !== renterId) continue;
+      if (chairId && rental.chairId !== chairId) continue;
+      if (statuses?.length && !statuses.includes(rental.toSnapshot().status)) continue;
+      const view = (await this.findView(rental.id))!;
+      if (ownerId && !view.owners.some((owner) => owner.id === ownerId)) continue;
+      views.push(view);
+    }
+    views.sort((a, b) => a.rental.startsAt.getTime() - b.rental.startsAt.getTime());
+    return { items: views.slice(skip, skip + take), total: views.length };
+  }
+  async lockChair(chairId: string) {
+    this.locks.push(chairId);
+  }
+  async findOverlapping(chairId: string, startsAt: Date, endsAt: Date, statuses: RentalStatus[]) {
+    return [...this.rentals.values()]
+      .filter((rental) => rental.chairId === chairId && statuses.includes(rental.toSnapshot().status) && rental.overlaps({ startsAt, endsAt }))
+      .map((rental) => this.copy(rental));
+  }
+  async expireStale(now: Date) {
+    let count = 0;
+    for (const rental of this.rentals.values()) {
+      if (rental.toSnapshot().status === "PENDING" && rental.startsAt.getTime() <= now.getTime() && rental.expire()) count += 1;
+    }
+    return count;
+  }
+  blocks: { userId: string; side: RentalSide; until: Date; rentalId: string }[] = [];
+  async countCancellations(userId: string, side: RentalSide, since: Date) {
+    return [...this.rentals.values()].filter((rental) => {
+      const r = rental.toSnapshot();
+      return r.cancelledById === userId && r.cancelledSide === side && r.cancelledAt !== null && r.cancelledAt >= since;
+    }).length;
+  }
+  async createBlock(block: { userId: string; side: RentalSide; until: Date; rentalId: string }) {
+    this.blocks.push(block);
+  }
+  async blockedUntil(userId: string, side: RentalSide, now: Date) {
+    const ends = this.blocks.filter((block) => block.userId === userId && block.side === side && block.until > now).map((block) => block.until.getTime());
+    return ends.length ? new Date(Math.max(...ends)) : null;
+  }
+  async blockedUserIds(side: RentalSide, now: Date) {
+    return new Set(this.blocks.filter((block) => block.side === side && block.until > now).map((block) => block.userId));
+  }
+  async countActive({ chairId, locationId }: { chairId?: string; locationId?: string }, now: Date) {
+    let count = 0;
+    for (const rental of this.rentals.values()) {
+      const { status } = rental.toSnapshot();
+      const live = (status === "ACCEPTED" && rental.endsAt.getTime() > now.getTime()) || (status === "PENDING" && rental.startsAt.getTime() > now.getTime());
+      if (!live) continue;
+      if (chairId && rental.chairId !== chairId) continue;
+      if (locationId && (await this.chairs.findById(rental.chairId))?.locationId !== locationId) continue;
+      count += 1;
+    }
+    return count;
+  }
+}
+
+/** In-memory rental ratings; enforces one rating per side per rental like the database. */
+export class InMemoryReviewsRepository implements ReviewsRepository {
+  reviews: ReviewProps[] = [];
+  async create(props: NewReviewProps, _db?: unknown, now = new Date()) {
+    if (this.reviews.some((review) => review.rentalId === props.rentalId && review.subjectRole === props.subjectRole)) throw new Error("unique");
+    const review = { ...props, id: `review-${this.reviews.length + 1}`, createdAt: now };
+    this.reviews.push(review);
+    return { ...review };
+  }
+  async listForRentals(rentalIds: string[]) {
+    return this.reviews.filter((review) => rentalIds.includes(review.rentalId)).map((review) => ({ ...review }));
+  }
+  async makeVisible(rentalId: string, now: Date) {
+    for (const review of this.reviews) if (review.rentalId === rentalId && review.visibleAt > now) review.visibleAt = now;
+  }
+  async ratings(subjectIds: string[], role: ReviewSubject, now: Date) {
+    const result = new Map<string, RatingSummary>();
+    for (const id of new Set(subjectIds)) {
+      const stars = this.reviews.filter((review) => review.subjectId === id && review.subjectRole === role && review.visibleAt <= now).map((review) => review.stars);
+      if (stars.length) result.set(id, { average: Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10, count: stars.length });
+    }
+    return result;
   }
 }

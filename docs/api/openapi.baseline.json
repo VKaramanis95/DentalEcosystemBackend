@@ -285,6 +285,24 @@
         ],
         "type": "object"
       },
+      "CancelRentalRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Chair": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1267,21 +1285,119 @@
         ],
         "type": "object"
       },
-      "DecidePracticeRequest": {
+      "CreateRentalRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "decision": {
-            "enum": [
-              "APPROVED",
-              "DECLINED"
-            ],
+          "message": {
+            "default": "",
+            "maxLength": 1000,
             "type": "string"
+          },
+          "period": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "date": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "endHour": {
+                    "maximum": 24,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "startHour": {
+                    "maximum": 23,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "const": "HOUR",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "date",
+                  "startHour",
+                  "endHour"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "endDate": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "startDate": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "const": "DAY",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "startDate",
+                  "endDate"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "months": {
+                    "maximum": 24,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "startMonth": {
+                    "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "const": "CALENDAR_MONTH",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "startMonth",
+                  "months"
+                ],
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [
-          "decision"
+          "period",
+          "message"
         ],
+        "type": "object"
+      },
+      "DeclineRentalRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "type": "object"
       },
       "DentistProfile": {
@@ -1884,6 +2000,161 @@
         ],
         "type": "object"
       },
+      "LocationService": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "CHECKUP",
+                  "CLEANING",
+                  "FILLING",
+                  "ROOT_CANAL",
+                  "EXTRACTION",
+                  "WISDOM_TOOTH",
+                  "IMPLANT",
+                  "CROWN",
+                  "DENTURES",
+                  "WHITENING",
+                  "PERIODONTAL",
+                  "ORTHODONTIC_CONSULT",
+                  "PEDIATRIC",
+                  "XRAY",
+                  "EMERGENCY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "const": "EUR",
+            "type": "string"
+          },
+          "customName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "durationMinutes": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "priceFromMinor": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "customName",
+          "durationMinutes",
+          "priceFromMinor",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "LocationServicesRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "services": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "CHECKUP",
+                        "CLEANING",
+                        "FILLING",
+                        "ROOT_CANAL",
+                        "EXTRACTION",
+                        "WISDOM_TOOTH",
+                        "IMPLANT",
+                        "CROWN",
+                        "DENTURES",
+                        "WHITENING",
+                        "PERIODONTAL",
+                        "ORTHODONTIC_CONSULT",
+                        "PEDIATRIC",
+                        "XRAY",
+                        "EMERGENCY"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Catalogue code; leave empty for a custom service"
+                },
+                "customName": {
+                  "anyOf": [
+                    {
+                      "maxLength": 80,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "durationMinutes": {
+                  "description": "5–480, in 5-minute steps",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "priceFromMinor": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Price from, in cents; empty to hide"
+                }
+              },
+              "required": [
+                "durationMinutes"
+              ],
+              "type": "object"
+            },
+            "maxItems": 40,
+            "type": "array"
+          }
+        },
+        "required": [
+          "services"
+        ],
+        "type": "object"
+      },
       "Me": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -2471,201 +2742,112 @@
         ],
         "type": "object"
       },
-      "PracticeLink": {
+      "OpeningHours": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "approvalState": {
-            "enum": [
-              "PENDING",
-              "APPROVED",
-              "DECLINED",
-              "REVOKED",
-              "WITHDRAWN"
-            ],
-            "type": "string"
-          },
-          "decidedAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
+          "days": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weekday": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
               },
-              {
-                "type": "null"
-              }
-            ]
+              "required": [
+                "weekday",
+                "intervals"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
-          "id": {
-            "type": "string"
-          },
-          "locationId": {
-            "type": "string"
-          },
-          "requestedAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-            "type": "string"
-          },
-          "source": {
-            "enum": [
-              "OWNED",
-              "HOST_ASSIGNMENT",
-              "CHAIR_RENTAL"
-            ],
+          "timezone": {
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "locationId",
-          "source",
-          "approvalState",
-          "requestedAt",
-          "decidedAt"
+          "timezone",
+          "days"
         ],
         "type": "object"
       },
-      "PracticeRequest": {
+      "OpeningHoursRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "approvalState": {
-            "enum": [
-              "PENDING",
-              "APPROVED",
-              "DECLINED",
-              "REVOKED",
-              "WITHDRAWN"
-            ],
-            "type": "string"
-          },
-          "clinic": {
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "type": "string"
+          "days": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 2,
+                  "type": "array"
+                },
+                "weekday": {
+                  "description": "1 = Monday … 7 = Sunday",
+                  "maximum": 7,
+                  "minimum": 1,
+                  "type": "integer"
+                }
               },
-              "publicName": {
-                "type": "string"
-              }
+              "required": [
+                "weekday",
+                "intervals"
+              ],
+              "type": "object"
             },
-            "required": [
-              "id",
-              "publicName"
-            ],
-            "type": "object"
-          },
-          "decidedAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "dentist": {
-            "additionalProperties": false,
-            "properties": {
-              "email": {
-                "format": "email",
-                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
-                "type": "string"
-              },
-              "firstName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "type": "string"
-              },
-              "lastName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "firstName",
-              "lastName",
-              "name",
-              "email"
-            ],
-            "type": "object"
-          },
-          "id": {
-            "type": "string"
-          },
-          "location": {
-            "additionalProperties": false,
-            "properties": {
-              "addressLine1": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string"
-              },
-              "label": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "municipality": {
-                "type": "string"
-              },
-              "postalCode": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "label",
-              "addressLine1",
-              "postalCode",
-              "municipality"
-            ],
-            "type": "object"
-          },
-          "locationId": {
-            "type": "string"
-          },
-          "requestedAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-            "type": "string"
-          },
-          "source": {
-            "enum": [
-              "OWNED",
-              "HOST_ASSIGNMENT",
-              "CHAIR_RENTAL"
-            ],
-            "type": "string"
+            "maxItems": 7,
+            "type": "array"
           }
         },
         "required": [
-          "id",
-          "locationId",
-          "source",
-          "approvalState",
-          "requestedAt",
-          "decidedAt",
-          "dentist",
-          "clinic",
-          "location"
+          "days"
         ],
         "type": "object"
       },
@@ -2750,6 +2932,27 @@
           "host": {
             "additionalProperties": false,
             "properties": {
+              "rating": {
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "count": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "type": "object"
+              },
               "username": {
                 "type": [
                   "string",
@@ -2758,7 +2961,8 @@
               }
             },
             "required": [
-              "username"
+              "username",
+              "rating"
             ],
             "type": "object"
           },
@@ -2767,6 +2971,47 @@
           },
           "isMine": {
             "type": "boolean"
+          },
+          "openingHours": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weekday": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "weekday",
+                "intervals"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "publishedAt": {
             "anyOf": [
@@ -2838,71 +3083,564 @@
           "rates",
           "area",
           "host",
+          "openingHours",
           "isMine",
           "publishedAt"
         ],
         "type": "object"
       },
-      "PublicLocation": {
+      "RateRentalRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "addressLine1": {
+          "comment": {
+            "default": "",
+            "maxLength": 1000,
             "type": "string"
           },
-          "addressLine2": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "stars": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stars",
+          "comment"
+        ],
+        "type": "object"
+      },
+      "Rental": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "autoDeclined": {
+            "type": "boolean"
           },
-          "clinic": {
+          "cancel": {
             "additionalProperties": false,
             "properties": {
-              "id": {
+              "at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "canCancel": {
+                "type": "boolean"
+              },
+              "deadline": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "side": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "RENTER",
+                      "HOST"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "canCancel",
+              "deadline",
+              "side",
+              "at",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "chair": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
                 "type": "string"
               },
-              "publicName": {
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
               }
             },
             "required": [
               "id",
-              "publicName"
+              "code"
             ],
             "type": "object"
           },
+          "currency": {
+            "const": "EUR",
+            "type": "string"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "declineReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endsAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
           "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
-          "label": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "municipality": {
+          "message": {
             "type": "string"
           },
-          "phone": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "owner": {
+            "additionalProperties": false,
+            "properties": {
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rating": {
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "count": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "type": "object"
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "username",
+              "rating",
+              "name",
+              "email"
+            ],
+            "type": "object"
           },
-          "postalCode": {
+          "place": {
+            "additionalProperties": false,
+            "properties": {
+              "addressLine1": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "addressLine2": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clinicName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "municipality": {
+                "type": "string"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "postalCode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timezone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "municipality",
+              "timezone",
+              "clinicName",
+              "addressLine1",
+              "addressLine2",
+              "postalCode",
+              "phone"
+            ],
+            "type": "object"
+          },
+          "quantity": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "renter": {
+            "additionalProperties": false,
+            "properties": {
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rating": {
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "count": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "type": "object"
+              },
+              "username": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "username",
+              "rating",
+              "name",
+              "email",
+              "verified"
+            ],
+            "type": "object"
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
+          },
+          "review": {
+            "additionalProperties": false,
+            "properties": {
+              "canReview": {
+                "type": "boolean"
+              },
+              "deadline": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mine": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "comment": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                        "type": "string"
+                      },
+                      "stars": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "stars",
+                      "comment",
+                      "createdAt"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "theirs": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "comment": {
+                        "type": "string"
+                      },
+                      "stars": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "stars",
+                      "comment"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "theirsWaiting": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "canReview",
+              "deadline",
+              "mine",
+              "theirs",
+              "theirsWaiting"
+            ],
+            "type": "object"
+          },
+          "role": {
+            "enum": [
+              "RENTER",
+              "OWNER"
+            ],
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "ACCEPTED",
+              "DECLINED",
+              "WITHDRAWN",
+              "EXPIRED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "taxIncluded": {
+            "type": "boolean"
+          },
+          "totalMinor": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "HOUR",
+              "DAY",
+              "CALENDAR_MONTH"
+            ],
+            "type": "string"
+          },
+          "unitPriceMinor": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           }
         },
         "required": [
           "id",
-          "label",
-          "addressLine1",
-          "addressLine2",
-          "postalCode",
-          "municipality",
-          "phone",
-          "clinic"
+          "role",
+          "status",
+          "unit",
+          "startsAt",
+          "endsAt",
+          "quantity",
+          "unitPriceMinor",
+          "totalMinor",
+          "currency",
+          "taxIncluded",
+          "message",
+          "declineReason",
+          "autoDeclined",
+          "requestedAt",
+          "decidedAt",
+          "cancel",
+          "chair",
+          "place",
+          "owner",
+          "renter",
+          "review"
+        ],
+        "type": "object"
+      },
+      "RentalStanding": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "additionalProperties": false,
+            "properties": {
+              "blockedUntil": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cancellations": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "limit": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "windowDays": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "cancellations",
+              "limit",
+              "windowDays",
+              "blockedUntil"
+            ],
+            "type": "object"
+          },
+          "renter": {
+            "additionalProperties": false,
+            "properties": {
+              "blockedUntil": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cancellations": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "limit": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "windowDays": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "cancellations",
+              "limit",
+              "windowDays",
+              "blockedUntil"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "renter",
+          "host"
         ],
         "type": "object"
       },
@@ -3053,6 +3791,45 @@
             "type": "object"
           }
         ]
+      },
+      "ServiceCatalog": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": [
+                "CHECKUP",
+                "CLEANING",
+                "FILLING",
+                "ROOT_CANAL",
+                "EXTRACTION",
+                "WISDOM_TOOTH",
+                "IMPLANT",
+                "CROWN",
+                "DENTURES",
+                "WHITENING",
+                "PERIODONTAL",
+                "ORTHODONTIC_CONSULT",
+                "PEDIATRIC",
+                "XRAY",
+                "EMERGENCY"
+              ],
+              "type": "string"
+            },
+            "durationMinutes": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "code",
+            "durationMinutes"
+          ],
+          "type": "object"
+        },
+        "type": "array"
       },
       "Session": {
         "properties": {
@@ -5941,6 +6718,115 @@
         ]
       }
     },
+    "/api/v1/chair-listings/{id}/rentals": {
+      "post": {
+        "description": "Verified dentists, for a published chair of another clinic. The period is in the address’s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = whole days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). It must start in the future (within a year) and be at least the chair’s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
+        "parameters": [
+          {
+            "description": "Chair id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRentalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The request (PENDING)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Ask to rent a chair",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
     "/api/v1/chairs/reviews": {
       "get": {
         "description": "Staff only. Needs an ACTIVE account with the **verification.review** permission. Oldest first. `toCheck=true`: published listings nobody has checked since their last change (and listings still pending from before 19 Dec 2026). Otherwise filter by `state`, or leave both out to see every listing.",
@@ -6073,7 +6959,7 @@
     },
     "/api/v1/chairs/{id}": {
       "delete": {
-        "description": "Removes the chair, its listing and its price history.",
+        "description": "Removes the chair, its listing, its price history and its past rentals. 409 `CHAIR_IN_USE` while rental requests wait or a rental has not ended.",
         "parameters": [
           {
             "description": "Chair id (UUID)",
@@ -6119,6 +7005,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -6745,7 +7641,7 @@
     },
     "/api/v1/clinics/{id}": {
       "delete": {
-        "description": "Owner only. Deletes the clinic with all its addresses, for good. Only when no address has appointments, rented chairs, chairs or associates: delete the chairs and end the associates first (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). To only hide it, deactivate it instead.",
+        "description": "Owner only. Deletes the clinic with all its addresses, for good. Only when no address has appointments, rented chairs or chairs: delete the chairs first (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). To only hide it, deactivate it instead.",
         "parameters": [
           {
             "description": "Clinic id (UUID)",
@@ -6916,7 +7812,7 @@
     },
     "/api/v1/clinics/{id}/deactivate": {
       "post": {
-        "description": "Owner only (a valid licence is not needed). Deactivates every address of the clinic: they leave the practice search, their chairs leave Find a chair and no new practice requests arrive. Nothing changes if any address has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). Everything stays and can be turned on again.",
+        "description": "Owner only (a valid licence is not needed). Deactivates every address of the clinic: their chairs leave Find a chair. Nothing changes if any address has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). Everything stays and can be turned on again.",
         "parameters": [
           {
             "description": "Clinic id (UUID)",
@@ -7448,119 +8344,6 @@
         ]
       }
     },
-    "/api/v1/locations": {
-      "get": {
-        "description": "Verified dentists. Approved addresses only, matched on clinic name, municipality or postal code.",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "maxLength": 80,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PublicLocation"
-                      },
-                      "type": "array"
-                    },
-                    "meta": {
-                      "properties": {
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "page": {
-                          "type": "integer"
-                        },
-                        "total": {
-                          "type": "integer"
-                        },
-                        "totalPages": {
-                          "type": "integer"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Approved practices"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Invalid input"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not signed in, or the account can no longer sign in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Find a practice to work at",
-        "tags": [
-          "Practices"
-        ]
-      }
-    },
     "/api/v1/locations/reviews": {
       "get": {
         "description": "Staff only. Needs an ACTIVE account with the **verification.review** permission. Oldest first. Leave out `state` to see every state.",
@@ -7680,7 +8463,7 @@
     },
     "/api/v1/locations/{id}": {
       "delete": {
-        "description": "Owner only. Deletes the address for good. Only when it has no appointments, rented chairs, chairs or associates (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)). The clinic's only address cannot be deleted: delete the clinic instead (`409 LAST_LOCATION`).",
+        "description": "Owner only. Deletes the address for good. Only when it has no appointments, rented chairs or chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)). The clinic's only address cannot be deleted: delete the clinic instead (`409 LAST_LOCATION`).",
         "parameters": [
           {
             "description": "Address id (UUID)",
@@ -8040,7 +8823,7 @@
     },
     "/api/v1/locations/{id}/deactivate": {
       "post": {
-        "description": "Owner only (a valid licence is not needed). The address leaves the practice search, its chairs leave Find a chair and it receives no new practice requests; associates, chairs and the review state stay. Not while it has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS, ASSOCIATES; `details.locationId`)).",
+        "description": "Owner only (a valid licence is not needed). Its chairs leave Find a chair; chairs and the review state stay. Not while it has appointments with patients or rented chairs (`409 LOCATION_IN_USE` (`details.blockers`: APPOINTMENTS, CHAIR_RENTALS, CHAIRS; `details.locationId`)).",
         "parameters": [
           {
             "description": "Address id (UUID)",
@@ -8127,12 +8910,12 @@
         ]
       }
     },
-    "/api/v1/locations/{id}/practice-requests": {
-      "post": {
-        "description": "Verified dentists. Only an approved address of a clinic the dentist does not own (409 `LOCATION_NOT_AVAILABLE`). The clinic owner approves or declines. 409 `CONFLICT` if a request is already open or approved.",
+    "/api/v1/locations/{id}/hours": {
+      "get": {
+        "description": "Clinic owner. The week in the address's own timezone; days not listed are closed.",
         "parameters": [
           {
-            "description": "Address id (UUID)",
+            "description": "Location id (UUID)",
             "in": "path",
             "name": "id",
             "required": true,
@@ -8143,13 +8926,13 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PracticeLink"
+                      "$ref": "#/components/schemas/OpeningHours"
                     }
                   },
                   "required": [
@@ -8159,7 +8942,7 @@
                 }
               }
             },
-            "description": "The request"
+            "description": "The week"
           },
           "401": {
             "content": {
@@ -8190,16 +8973,6 @@
               }
             },
             "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
           }
         },
         "security": [
@@ -8210,7 +8983,104 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Ask to work at a practice",
+        "summary": "Opening hours of an address",
+        "tags": [
+          "Practices"
+        ]
+      },
+      "put": {
+        "description": "Clinic owner (verified). Replaces the whole week: per weekday (1 = Monday … 7 = Sunday) up to 2 intervals, HH:MM in 5-minute steps, closing after opening, no overlap (e.g. 09:00–14:00 and 17:00–21:00). Holidays and exceptions are not supported yet. Does not send the address back to review. 400 `OPENING_HOURS_INVALID` (`details.reason`: WEEKDAY, DUPLICATE_DAY, TOO_MANY_INTERVALS, TIME, STEP, ORDER, OVERLAP; `details.weekday`).",
+        "parameters": [
+          {
+            "description": "Location id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningHoursRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpeningHours"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved week"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set the opening hours",
         "tags": [
           "Practices"
         ]
@@ -8404,98 +9274,12 @@
         ]
       }
     },
-    "/api/v1/practice-requests": {
+    "/api/v1/locations/{id}/services": {
       "get": {
-        "description": "Clinic owners. Without `state`, every state except withdrawn.",
+        "description": "Clinic owner. In display order.",
         "parameters": [
           {
-            "in": "query",
-            "name": "state",
-            "schema": {
-              "enum": [
-                "PENDING",
-                "APPROVED",
-                "DECLINED",
-                "REVOKED",
-                "WITHDRAWN"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PracticeRequest"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Requests"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Invalid input"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not signed in, or the account can no longer sign in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Requests and associates at my clinics",
-        "tags": [
-          "Practices"
-        ]
-      }
-    },
-    "/api/v1/practice-requests/{id}": {
-      "delete": {
-        "description": "The dentist withdraws their request or leaves the practice (WITHDRAWN); the owner revokes an approved associate (REVOKED). The owner's own link cannot be removed (409).",
-        "parameters": [
-          {
-            "description": "Request id (UUID)",
+            "description": "Location id (UUID)",
             "in": "path",
             "name": "id",
             "required": true,
@@ -8512,7 +9296,10 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PracticeLink"
+                      "items": {
+                        "$ref": "#/components/schemas/LocationService"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -8522,7 +9309,7 @@
                 }
               }
             },
-            "description": "The ended request"
+            "description": "Services"
           },
           "401": {
             "content": {
@@ -8553,16 +9340,6 @@
               }
             },
             "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
           }
         },
         "security": [
@@ -8573,16 +9350,16 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Withdraw, leave or revoke",
+        "summary": "Services of an address",
         "tags": [
           "Practices"
         ]
       },
-      "patch": {
-        "description": "Owner of the practice only; the request must be PENDING (409 `PRACTICE_REQUEST_CLOSED`).",
+      "put": {
+        "description": "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps and an optional price from (cents). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
         "parameters": [
           {
-            "description": "Request id (UUID)",
+            "description": "Location id (UUID)",
             "in": "path",
             "name": "id",
             "required": true,
@@ -8596,7 +9373,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecidePracticeRequest"
+                "$ref": "#/components/schemas/LocationServicesRequest"
               }
             }
           },
@@ -8609,7 +9386,10 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PracticeLink"
+                      "items": {
+                        "$ref": "#/components/schemas/LocationService"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -8619,7 +9399,7 @@
                 }
               }
             },
-            "description": "The request"
+            "description": "The saved services"
           },
           "400": {
             "content": {
@@ -8660,16 +9440,6 @@
               }
             },
             "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
           }
         },
         "security": [
@@ -8680,7 +9450,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Approve or decline a request",
+        "summary": "Set the services",
         "tags": [
           "Practices"
         ]
@@ -8741,6 +9511,859 @@
           }
         ],
         "summary": "My practices",
+        "tags": [
+          "Practices"
+        ]
+      }
+    },
+    "/api/v1/rentals/incoming": {
+      "get": {
+        "description": "As a clinic owner: who asked for or rented which chair, when and for how much. The renter’s username, rating as a renter (`renter.rating`) and verified licence are shown; name and email after acceptance.",
+        "parameters": [
+          {
+            "description": "Comma-separated statuses, e.g. `PENDING`. Leave empty for all.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this chair",
+            "in": "query",
+            "name": "chairId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Rental"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rentals"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Requests and rentals of my chairs",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/mine": {
+      "get": {
+        "description": "As the renter, earliest start first. A waiting request that has started is shown as EXPIRED. Before acceptance only the municipality and the owner’s username are shown; after acceptance also the clinic, exact address, phone and the owner’s name and email.",
+        "parameters": [
+          {
+            "description": "Comma-separated statuses, e.g. `PENDING,ACCEPTED`. Leave empty for all.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Rental"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rentals"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My requests and rentals",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/standing": {
+      "get": {
+        "description": "Cancellations within the last 90 days as renter and as host, the limit (3) and the end of any 14-day block in force.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RentalStanding"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Renter and host standing"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My cancellations and blocks",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}": {
+      "get": {
+        "description": "For its renter or an owner of the clinic; others get 404.",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "One rental",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}/accept": {
+      "post": {
+        "description": "Verified clinic owner, while the request waits and has not started. 409 `CHAIR_NOT_AVAILABLE` if the time was given to someone else, `RENTAL_STATE` if it no longer waits. Other waiting requests for overlapping times are declined automatically (`meta.autoDeclined` = how many).",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental (ACCEPTED)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Accept a request",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}/cancel": {
+      "post": {
+        "description": "The renter or the clinic owner, up to 48 hours before the start (`cancel.deadline`); an optional reason without contact details. The time becomes free again. The 3rd cancellation by the same person on the same side within 90 days blocks that side for 14 days: as renter, no new requests (403 `RENTAL_BLOCKED`, `details.until`); as host, every chair is hidden from Find a chair. `meta.standing` gives the count after this cancellation. 409 `RENTAL_CANCEL_TOO_LATE` (`details.deadline`), `RENTAL_STATE`.",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRentalRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental (CANCELLED)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Cancel an accepted rental",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}/decline": {
+      "post": {
+        "description": "Clinic owner, while the request waits; an optional reason the requester sees (no contact details).",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineRentalRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental (DECLINED)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Decline a request",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}/review": {
+      "post": {
+        "description": "After an accepted rental has ended, the renter rates the owner who accepted (as host) and the owner rates the renter, once each, within 14 days: 1–5 stars and an optional comment without contact details. A rating is shown once both sides have rated, or when the 14 days are over (`review.theirsWaiting` until then). 409 `RENTAL_REVIEW_NOT_ALLOWED` (`details.reason`: NOT_ACCEPTED, NOT_FINISHED, WINDOW_CLOSED), `RENTAL_REVIEW_EXISTS`.",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateRentalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental with your rating"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Rate the other side",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/rentals/{id}/withdraw": {
+      "post": {
+        "description": "The requester, while it waits.",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental (WITHDRAWN)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Withdraw my request",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
+    "/api/v1/service-catalog": {
+      "get": {
+        "description": "Fixed codes with a suggested duration; the apps translate the names.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ServiceCatalog"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Catalogue"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Catalogue of dental services",
         "tags": [
           "Practices"
         ]
@@ -10178,6 +11801,10 @@
     {
       "description": "Verified dentists search published chairs of other clinics",
       "name": "Find a chair"
+    },
+    {
+      "description": "Verified dentists ask to rent a chair by the hour, day or month; clinic owners accept or decline",
+      "name": "Chair rentals"
     },
     {
       "description": "Verification admins approve public usernames",

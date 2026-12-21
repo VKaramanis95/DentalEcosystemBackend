@@ -6,8 +6,6 @@ import {
   PracticeLink,
   type LocationProps,
   type NewLocationValues,
-  type NewPracticeLinkValues,
-  type PracticeApprovalState,
   type PracticeLinkProps,
   type PremisesReviewState,
 } from "../models/practice.model";
@@ -37,12 +35,6 @@ export interface MyPractice extends LocationWithOrganization {
   isOwner: boolean;
 }
 
-/** A request (or associate) at a location the owner manages. */
-export interface PracticeRequestView extends LocationWithOrganization {
-  link: PracticeLink;
-  dentist: PersonSummary;
-}
-
 export interface LocationReviewItem extends LocationWithOrganization {
   owners: PersonSummary[];
 }
@@ -63,23 +55,16 @@ export interface PracticesRepository {
   saveLocation(location: Location, db?: DbClient): Promise<void>;
   /** Every address of the clinic, oldest first. */
   listOrganizationLocations(organizationId: string, db?: DbClient): Promise<Location[]>;
-  /** What is attached to an address: its chairs, and associates who asked or work there (not the owners). */
-  locationUsage(locationId: string, db?: DbClient): Promise<{ chairs: number; associates: number }>;
+  /** How many chairs are listed at the address. */
+  countChairs(locationId: string, db?: DbClient): Promise<number>;
   /** Removes the address with its practice links (its chairs must be gone first). */
   deleteLocation(id: string, db?: DbClient): Promise<void>;
   /** Removes the clinic with its addresses, memberships and practice links. */
   deleteOrganization(id: string, db?: DbClient): Promise<void>;
-  /** Approved, active addresses, matched on clinic name, municipality or postal code. */
-  searchApprovedLocations(query: { q?: string; skip: number; take: number }, db?: DbClient): Promise<Page<LocationWithOrganization>>;
   listLocationsForReview(query: { state?: PremisesReviewState; skip: number; take: number }, db?: DbClient): Promise<Page<LocationReviewItem>>;
-  findLinkById(id: string, db?: DbClient): Promise<PracticeLink | null>;
   findLink(dentistId: string, locationId: string, db?: DbClient): Promise<PracticeLink | null>;
-  createLink(values: NewPracticeLinkValues, db?: DbClient): Promise<PracticeLink>;
-  saveLink(link: PracticeLink, db?: DbClient): Promise<void>;
-  /** Every practice link of the dentist except withdrawn ones, newest first. */
+  /** The addresses of the dentist's own clinics (OWNED links), newest first. */
   listMyPractices(dentistId: string, db?: DbClient): Promise<MyPractice[]>;
-  /** Associate requests and associates at locations of clinics the user owns. */
-  listRequestsForOwner(ownerId: string, state: PracticeApprovalState | undefined, db?: DbClient): Promise<PracticeRequestView[]>;
 }
 
 const LOCATION_SELECT = {
@@ -207,12 +192,8 @@ export class PrismaPracticesRepository implements PracticesRepository {
     return rows.map(toLocation);
   }
 
-  async locationUsage(locationId: string, db: DbClient = prisma): Promise<{ chairs: number; associates: number }> {
-    const [chairs, associates] = await Promise.all([
-      db.chairResource.count({ where: { locationId } }),
-      db.dentistLocation.count({ where: { locationId, source: { not: "OWNED" }, approvalState: { in: ["PENDING", "APPROVED"] } } }),
-    ]);
-    return { chairs, associates };
+  async countChairs(locationId: string, db: DbClient = prisma): Promise<number> {
+    return db.chairResource.count({ where: { locationId } });
   }
 
   async deleteLocation(id: string, db: DbClient = prisma): Promise<void> {
@@ -221,34 +202,6 @@ export class PrismaPracticesRepository implements PracticesRepository {
 
   async deleteOrganization(id: string, db: DbClient = prisma): Promise<void> {
     await db.organization.delete({ where: { id } });
-  }
-
-  async searchApprovedLocations({ q, skip, take }: { q?: string; skip: number; take: number }, db: DbClient = prisma): Promise<Page<LocationWithOrganization>> {
-    const text = q?.trim();
-    const where = {
-      reviewState: "APPROVED" as const,
-      active: true,
-      ...(text
-        ? {
-            OR: [
-              { organization: { publicName: { contains: text, mode: "insensitive" as const } } },
-              { municipality: { contains: text, mode: "insensitive" as const } },
-              { postalCode: { startsWith: text.replace(/\s+/g, "") } },
-            ],
-          }
-        : {}),
-    };
-    const [rows, total] = await Promise.all([
-      db.location.findMany({
-        where,
-        orderBy: [{ municipality: "asc" }, { id: "asc" }],
-        skip,
-        take,
-        select: { ...LOCATION_SELECT, organization: { select: ORG_SUMMARY_SELECT } },
-      }),
-      db.location.count({ where }),
-    ]);
-    return { items: rows.map(({ organization, ...row }) => ({ location: toLocation(row), organization })), total };
   }
 
   // Read-only identity projection for this authorized list.
@@ -282,28 +235,14 @@ export class PrismaPracticesRepository implements PracticesRepository {
     };
   }
 
-  async findLinkById(id: string, db: DbClient = prisma): Promise<PracticeLink | null> {
-    const row = await db.dentistLocation.findUnique({ where: { id }, select: LINK_SELECT });
-    return row ? toLink(row) : null;
-  }
-
   async findLink(dentistId: string, locationId: string, db: DbClient = prisma): Promise<PracticeLink | null> {
     const row = await db.dentistLocation.findUnique({ where: { dentistId_locationId: { dentistId, locationId } }, select: LINK_SELECT });
     return row ? toLink(row) : null;
   }
 
-  async createLink(values: NewPracticeLinkValues, db: DbClient = prisma): Promise<PracticeLink> {
-    return toLink(await db.dentistLocation.create({ data: values, select: LINK_SELECT }));
-  }
-
-  async saveLink(link: PracticeLink, db: DbClient = prisma): Promise<void> {
-    const { id, source, approvalState, requestedAt, decidedAt, decidedById } = link.toSnapshot();
-    await db.dentistLocation.update({ where: { id }, data: { source, approvalState, requestedAt, decidedAt, decidedById } });
-  }
-
   async listMyPractices(dentistId: string, db: DbClient = prisma): Promise<MyPractice[]> {
     const rows = await db.dentistLocation.findMany({
-      where: { dentistId, approvalState: { not: "WITHDRAWN" } },
+      where: { dentistId, source: "OWNED" },
       orderBy: [{ requestedAt: "desc" }, { id: "asc" }],
       select: {
         ...LINK_SELECT,
@@ -322,29 +261,6 @@ export class PrismaPracticesRepository implements PracticesRepository {
       location: toLocation(location),
       organization,
       isOwner: memberships.length > 0,
-    }));
-  }
-
-  // Read-only identity projection for this authorized list.
-  async listRequestsForOwner(ownerId: string, state: PracticeApprovalState | undefined, db: DbClient = prisma): Promise<PracticeRequestView[]> {
-    const rows = await db.dentistLocation.findMany({
-      where: {
-        source: { not: "OWNED" },
-        approvalState: state ?? { not: "WITHDRAWN" },
-        location: { organization: { memberships: { some: { userId: ownerId, role: "OWNER", status: "ACTIVE" } } } },
-      },
-      orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
-      select: {
-        ...LINK_SELECT,
-        dentist: { select: PERSON_SELECT },
-        location: { select: { ...LOCATION_SELECT, organization: { select: ORG_SUMMARY_SELECT } } },
-      },
-    });
-    return rows.map(({ dentist, location: { organization, ...location }, ...link }) => ({
-      link: toLink(link),
-      dentist,
-      location: toLocation(location),
-      organization,
     }));
   }
 }

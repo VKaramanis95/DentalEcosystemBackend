@@ -71,25 +71,9 @@ describe("practice models", () => {
     expect(() => item.review("REJECTED", "admin-1", NOW, "late")).toThrow(expect.objectContaining({ code: "LOCATION_NOT_PENDING" }));
   });
 
-  it("approves the owner's own link and lets associates request, be decided, leave or be revoked", () => {
-    expect(PracticeLink.owned("d1", "loc-1", NOW)).toMatchObject({ source: "OWNED", approvalState: "APPROVED" });
-    const link = PracticeLink.fromPersistence({ ...PracticeLink.request("d2", "loc-1", NOW), id: "link-1", createdAt: NOW, updatedAt: NOW });
-    expect(link.approvalState).toBe("PENDING");
-    expect(() => link.reopen(NOW)).toThrow(expect.objectContaining({ code: "CONFLICT" }));
-    expect(() => link.end(false, "owner", NOW)).toThrow(expect.objectContaining({ code: "CONFLICT" }));
-    link.decide("APPROVED", "owner", LATER);
-    expect(link).toMatchObject({ approvalState: "APPROVED", decidedById: "owner" });
-    expect(() => link.decide("DECLINED", "owner", LATER)).toThrow(expect.objectContaining({ code: "PRACTICE_REQUEST_CLOSED" }));
-    link.end(false, "owner", LATER);
-    expect(link.approvalState).toBe("REVOKED");
-    link.reopen(LATER);
-    expect(link.approvalState).toBe("PENDING");
-    link.end(true, "d2", LATER);
-    expect(link.approvalState).toBe("WITHDRAWN");
-  });
-
-  it("never ends the owner's own link", () => {
+  it("approves the owner's own link from the start", () => {
+    expect(PracticeLink.owned("d1", "loc-1", NOW)).toMatchObject({ source: "OWNED", approvalState: "APPROVED", decidedById: "d1" });
     const own = PracticeLink.fromPersistence({ ...PracticeLink.owned("d1", "loc-1", NOW), id: "link-1", createdAt: NOW, updatedAt: NOW });
-    expect(() => own.end(true, "d1", NOW)).toThrow(expect.objectContaining({ code: "CONFLICT" }));
+    expect(own.isActive()).toBe(true);
   });
 });

@@ -2,19 +2,14 @@ import { IdParams } from "@/platform/validation/id";
 import {
   ClinicNamesRequest,
   CreateClinicRequest,
-  DecidePracticeRequest,
   LocationRequest,
   LocationReviewsQuery,
-  PracticeRequestsQuery,
   ReviewLocationRequest,
-  SearchLocationsQuery,
   toClinicResponse,
   toLocationResponse,
   toLocationReviewResponse,
   toMyPracticeResponse,
   toPracticeLinkResponse,
-  toPracticeRequestResponse,
-  toPublicLocationResponse,
 } from "../dtos/practices.dto";
 import { metaFromNodeRequest } from "@/platform/utils/request-meta";
 import { parseInput, sendData, type RouteHandler } from "@/platform/middleware/api-handler";
@@ -65,43 +60,6 @@ export const updateLocation: RouteHandler = async (req, res) => {
   const input = parseInput(LocationRequest, req.body);
   const { location, backToReview } = await practicesService.updateLocation(user, id, input, metaFromNodeRequest(req));
   sendData(res, 200, toLocationResponse(location), { backToReview });
-};
-
-/** GET /api/v1/locations?q&page&limit – approved practices a verified dentist can ask to join. */
-export const searchLocations: RouteHandler = async (req, res) => {
-  const { user } = await requireAuth(req);
-  const query = parseInput(SearchLocationsQuery, req.query);
-  const { items, meta } = await practicesService.searchLocations(user, { page: query.page, limit: query.limit, q: query.q });
-  sendData(res, 200, items.map(toPublicLocationResponse), { ...meta });
-};
-
-/** POST /api/v1/locations/{id}/practice-requests → 201 { data: PracticeLink } */
-export const requestToPractise: RouteHandler = async (req, res) => {
-  const { user } = await requireAuth(req);
-  const { id } = parseInput(IdParams, req.query);
-  sendData(res, 201, toPracticeLinkResponse(await practicesService.requestToPractise(user, id, metaFromNodeRequest(req))));
-};
-
-/** GET /api/v1/practice-requests?state – requests and associates at the owner's locations. */
-export const listPracticeRequests: RouteHandler = async (req, res) => {
-  const { user } = await requireAuth(req);
-  const { state } = parseInput(PracticeRequestsQuery, req.query);
-  sendData(res, 200, (await practicesService.listRequests(user, state)).map(toPracticeRequestResponse));
-};
-
-/** PATCH /api/v1/practice-requests/{id} { decision: APPROVED | DECLINED } – owner. */
-export const decidePracticeRequest: RouteHandler = async (req, res) => {
-  const { user } = await requireAuth(req);
-  const { id } = parseInput(IdParams, req.query);
-  const { decision } = parseInput(DecidePracticeRequest, req.body);
-  sendData(res, 200, toPracticeLinkResponse(await practicesService.decideRequest(user, id, decision, metaFromNodeRequest(req))));
-};
-
-/** DELETE /api/v1/practice-requests/{id} – the dentist withdraws or leaves; the owner revokes an associate. */
-export const endPractice: RouteHandler = async (req, res) => {
-  const { user } = await requireAuth(req, { allowLimitedAccess: true });
-  const { id } = parseInput(IdParams, req.query);
-  sendData(res, 200, toPracticeLinkResponse(await practicesService.endPractice(user, id, metaFromNodeRequest(req))));
 };
 
 /** GET /api/v1/locations/reviews?state&page&limit – verification.review */

@@ -17,7 +17,7 @@ describe("PracticesService", () => {
   let tx: ReturnType<typeof fakeTransactionRunner>;
   let service: PracticesService;
   const owner = verified(OWNER_ID);
-  const associate = verified(ASSOCIATE_ID);
+  const otherDentist = verified(ASSOCIATE_ID);
   const admin = buildStaff(["VERIFICATION_ADMIN"]);
 
   async function approvedClinic() {
@@ -36,7 +36,6 @@ describe("PracticesService", () => {
   it("allows only dentists with a VERIFIED licence", async () => {
     for (const user of [buildUser({ accountType: "DENTIST", verificationStatus: "PENDING" }), buildUser({ accountType: "PATIENT" }), buildUser({ accountType: "DENTAL_TECHNICIAN", verificationStatus: "VERIFIED" })]) {
       await expect(service.createClinic(user, clinic)).rejects.toMatchObject({ code: "PROFESSIONAL_NOT_VERIFIED" });
-      await expect(service.searchLocations(user, { page: 1, limit: 20 })).rejects.toMatchObject({ code: "PROFESSIONAL_NOT_VERIFIED" });
     }
     expect(tx.count()).toBe(0);
   });
@@ -54,48 +53,12 @@ describe("PracticesService", () => {
 
   it("lets only the owner change the clinic and its addresses", async () => {
     const { organization, location } = await service.createClinic(owner, clinic);
-    await expect(service.updateClinic(associate, organization.id, { publicName: "Mine" })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(service.updateLocation(associate, location.id, address)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(service.addLocation(associate, organization.id, address)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(service.updateClinic(otherDentist, organization.id, { publicName: "Mine" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(service.updateLocation(otherDentist, location.id, address)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(service.addLocation(otherDentist, organization.id, address)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const second = await service.addLocation(owner, organization.id, { ...address, addressLine1: "Ερμού 5", postalCode: "10563", municipality: "Αθήνα" });
     expect(second.reviewState).toBe("PENDING");
     expect(await service.listMine(owner)).toHaveLength(2);
-  });
-
-  it("keeps unapproved addresses out of the search and away from requests", async () => {
-    const { location } = await service.createClinic(owner, clinic);
-    expect((await service.searchLocations(associate, { page: 1, limit: 20 })).items).toHaveLength(0);
-    await expect(service.requestToPractise(associate, location.id)).rejects.toMatchObject({ code: "LOCATION_NOT_AVAILABLE" });
-  });
-
-  it("runs the associate flow: request, owner approves, owner revokes, request again, decline", async () => {
-    const { location } = await approvedClinic();
-    expect((await service.searchLocations(associate, { page: 1, limit: 20, q: "μαρού" })).items).toHaveLength(1);
-    await expect(service.requestToPractise(owner, location.id)).rejects.toMatchObject({ code: "LOCATION_NOT_AVAILABLE" });
-
-    const request = await service.requestToPractise(associate, location.id);
-    expect(request).toMatchObject({ source: "HOST_ASSIGNMENT", approvalState: "PENDING" });
-    await expect(service.requestToPractise(associate, location.id)).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(await service.listRequests(owner, "PENDING")).toHaveLength(1);
-    await expect(service.decideRequest(associate, request.id, "APPROVED")).rejects.toMatchObject({ code: "FORBIDDEN" });
-
-    expect((await service.decideRequest(owner, request.id, "APPROVED")).approvalState).toBe("APPROVED");
-    expect((await service.listMine(associate))[0]).toMatchObject({ isOwner: false });
-    expect((await service.endPractice(owner, request.id)).approvalState).toBe("REVOKED");
-
-    const again = await service.requestToPractise(associate, location.id);
-    expect(again.id).toBe(request.id);
-    expect((await service.decideRequest(owner, again.id, "DECLINED")).approvalState).toBe("DECLINED");
-    expect(audit.entries.map((entry) => entry.action)).toContain("practices.decided");
-  });
-
-  it("lets the associate withdraw or leave, but never ends the owner's own link", async () => {
-    const { location } = await approvedClinic();
-    const request = await service.requestToPractise(associate, location.id);
-    expect((await service.endPractice(associate, request.id)).approvalState).toBe("WITHDRAWN");
-    expect(await service.listMine(associate)).toHaveLength(0);
-    const ownLink = (await service.listMine(owner))[0]!.link;
-    await expect(service.endPractice(owner, ownLink.id)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   it("reviews premises with verification.review, never for the reviewer's own clinic", async () => {
@@ -110,17 +73,15 @@ describe("PracticesService", () => {
   });
 
   describe("taking a clinic off public view, and deleting it", () => {
-    it("hides a deactivated address from the search and from new requests, and shows it again", async () => {
+    it("takes an address off public view and shows it again; only the owner", async () => {
       const { location } = await approvedClinic();
-      await expect(service.setLocationActive(associate, location.id, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(service.setLocationActive(otherDentist, location.id, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
       const hidden = await service.setLocationActive(owner, location.id, false);
       expect(hidden).toMatchObject({ active: false, deactivatedAt: NOW, reviewState: "APPROVED" });
-      expect((await service.searchLocations(associate, { page: 1, limit: 20 })).items).toHaveLength(0);
-      await expect(service.requestToPractise(associate, location.id)).rejects.toMatchObject({ code: "LOCATION_NOT_AVAILABLE" });
+      expect(hidden.isPublic()).toBe(false);
       expect(audit.entries.at(-1)).toMatchObject({ action: "locations.deactivated", entityId: location.id });
 
-      await service.setLocationActive(owner, location.id, true);
-      expect((await service.searchLocations(associate, { page: 1, limit: 20 })).items).toHaveLength(1);
+      expect((await service.setLocationActive(owner, location.id, true)).isPublic()).toBe(true);
       expect(audit.entries.at(-1)).toMatchObject({ action: "locations.reactivated" });
     });
 
@@ -145,15 +106,11 @@ describe("PracticesService", () => {
       const { organization, location } = await approvedClinic();
       await expect(service.deleteLocation(owner, location.id)).rejects.toMatchObject({ code: "LAST_LOCATION" });
       const second = await service.addLocation(owner, organization.id, { ...address, addressLine1: "Ερμού 5", postalCode: "10563", municipality: "Αθήνα" });
-      await service.reviewLocation(admin, second.id, "APPROVED", null);
-      await service.requestToPractise(associate, second.id);
-      await expect(service.deleteLocation(owner, second.id)).rejects.toMatchObject({ code: "LOCATION_IN_USE", details: { blockers: ["ASSOCIATES"] } });
       practices.chairsAt = (id) => (id === location.id ? 1 : 0);
       await expect(service.deleteClinic(owner, organization.id)).rejects.toMatchObject({ code: "LOCATION_IN_USE", details: { blockers: ["CHAIRS"], locationId: location.id } });
+      await expect(service.deleteLocation(owner, location.id)).rejects.toMatchObject({ code: "LOCATION_IN_USE", details: { blockers: ["CHAIRS"] } });
 
-      const [request] = await service.listRequests(owner, "PENDING");
-      await service.decideRequest(owner, request!.link.id, "DECLINED");
-      await expect(service.deleteLocation(associate, second.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(service.deleteLocation(otherDentist, second.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
       await service.deleteLocation(owner, second.id);
       expect(await practices.findLocation(second.id)).toBeNull();
       expect(audit.entries.at(-1)).toMatchObject({ action: "locations.deleted", entityId: second.id });

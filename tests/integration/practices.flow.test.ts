@@ -34,9 +34,9 @@ describe("practices flow", () => {
     await prisma.$disconnect();
   });
 
-  it("clinic → premises review → associate request → approval → revoke, all audited", async () => {
+  it("clinic → premises review → edit → deactivate/reactivate → delete, all audited", async () => {
     const ownerId = await createUser("owner", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
-    const associateId = await createUser("associate", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    const otherId = await createUser("other", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const pendingId = await createUser("pending", { accountType: "DENTIST", verificationStatus: "PENDING" });
     const adminId = await createUser("admin", {});
     await prisma.platformRoleAssignment.create({ data: { userId: adminId, role: "VERIFICATION_ADMIN" } });
@@ -46,27 +46,15 @@ describe("practices flow", () => {
 
     const { organization, location } = await practicesService.createClinic(await load(ownerId), { publicName: "Smile Clinic", legalName: "Smile IKE", location: address });
     expect(location).toMatchObject({ reviewState: "PENDING", postalCode: "15125" });
-    expect((await practicesService.searchLocations(await load(associateId), { page: 1, limit: 100, q: "Smile" })).items).toHaveLength(0);
-
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
-    const found = await practicesService.searchLocations(await load(associateId), { page: 1, limit: 100, q: "Smile" });
-    expect(found.items.map((item) => item.location.id)).toContain(location.id);
-
-    const request = await practicesService.requestToPractise(await load(associateId), location.id);
-    const requests = await practicesService.listRequests(await load(ownerId), "PENDING");
-    expect(requests.map((item) => item.dentist.email)).toEqual([email("associate")]);
-    await practicesService.decideRequest(await load(ownerId), request.id, "APPROVED");
-    const associatePractices = await practicesService.listMine(await load(associateId));
-    expect(associatePractices).toEqual([expect.objectContaining({ isOwner: false, organization: expect.objectContaining({ publicName: "Smile Clinic" }) })]);
-
-    await practicesService.endPractice(await load(ownerId), request.id);
-    expect(await prisma.dentistLocation.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ approvalState: "REVOKED" });
+    expect(await practicesService.listMine(await load(otherId))).toEqual([]);
+    await expect(practicesService.updateLocation(await load(otherId), location.id, address)).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     const moved = await practicesService.updateLocation(await load(ownerId), location.id, { ...address, addressLine1: "Κηφισίας 12" });
     expect(moved.backToReview).toBe(true);
 
-    const actions = (await prisma.auditLog.findMany({ where: { actorUserId: { in: [ownerId, associateId, adminId] } }, orderBy: { createdAt: "asc" } })).map((row) => row.action);
-    expect(actions).toEqual(expect.arrayContaining(["clinics.created", "locations.reviewed", "practices.requested", "practices.decided", "practices.ended", "locations.updated"]));
+    const actions = (await prisma.auditLog.findMany({ where: { actorUserId: { in: [ownerId, otherId, adminId] } }, orderBy: { createdAt: "asc" } })).map((row) => row.action);
+    expect(actions).toEqual(expect.arrayContaining(["clinics.created", "locations.reviewed", "locations.updated"]));
     expect(await prisma.organizationMembership.count({ where: { organizationId: organization.id, role: "OWNER" } })).toBe(1);
 
     const hidden = await practicesService.setClinicActive(await load(ownerId), organization.id, false);

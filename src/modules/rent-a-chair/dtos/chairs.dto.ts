@@ -1,3 +1,4 @@
+import { WeekResponse, toWeekResponse } from "@/modules/practices";
 import { z } from "zod";
 import { paginationQuery } from "@/platform/validation/pagination";
 import {
@@ -152,13 +153,19 @@ export const PublicChairResponse = z.object({
   rates: z.array(ChairRateResponse),
   area: z.object({ municipality: z.string() }),
   /** The owner's approved username; null is shown as anonymous. */
-  host: z.object({ username: z.string().nullable() }),
+  host: z.object({
+    username: z.string().nullable(),
+    /** Visible ratings from renters: average stars (one decimal, null without any) and how many. */
+    rating: z.object({ average: z.number().nullable(), count: z.number().int() }),
+  }),
+  /** Weekly opening hours of the address; hourly rentals must fall inside them. Empty when not set. */
+  openingHours: WeekResponse,
   /** True when the searcher owns this clinic (only on the detail read). */
   isMine: z.boolean(),
   publishedAt: z.iso.datetime().nullable(),
 });
 
-export function toPublicChairResponse({ chair, municipality, hostUsername, ownedBySearcher }: PublishedChair): z.infer<typeof PublicChairResponse> {
+export function toPublicChairResponse({ chair, municipality, hostUsername, hostRating, openingHours, ownedBySearcher }: PublishedChair): z.infer<typeof PublicChairResponse> {
   const { listing } = chair;
   return {
     id: chair.id,
@@ -171,7 +178,8 @@ export function toPublicChairResponse({ chair, municipality, hostUsername, owned
       unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom: effectiveFrom.toISOString(),
     })),
     area: { municipality },
-    host: { username: hostUsername },
+    host: { username: hostUsername, rating: hostRating ?? { average: null, count: 0 } },
+    openingHours: toWeekResponse(openingHours ?? []),
     isMine: ownedBySearcher,
     publishedAt: listing.publishedAt?.toISOString() ?? null,
   };

@@ -1,10 +1,14 @@
-export { getOwnedLocation, getLocationSummary, isLocationOwner } from "./container";
+export { getOpeningHoursFor, getOwnedLocation, getLocationSummary, isLocationOwner, registerLocationUsageCheck } from "./container";
 export { assertVerifiedDentist } from "./services/practices.service";
 export type { LocationUsageCheck } from "./services/practices.service";
 export type { LocationBlocker } from "./errors/practices.errors";
 export type { LocationSummary, PremisesReviewState } from "./models/practice.model";
 export { toClinicResponse, toLocationResponse } from "./dtos/practices.dto";
 export type { OrganizationSummary, PersonSummary } from "./contracts";
-export { addLocation, createClinic, deactivateClinic, deactivateLocation, decidePracticeRequest, deleteClinic, deleteLocation, endPractice, listLocationReviews, listMyPractices, listPracticeRequests, requestToPractise, reactivateClinic, reactivateLocation, reviewLocation, searchLocations, updateClinic, updateLocation } from "./controllers/practices.controller";
-export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, DecidePracticeRequest, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, PracticeRequestResponse, PublicLocationResponse, ReviewLocationRequest } from "./dtos/practices.dto";
+export { addLocation, createClinic, deactivateClinic, deactivateLocation, deleteClinic, deleteLocation, listLocationReviews, listMyPractices, reactivateClinic, reactivateLocation, reviewLocation, updateClinic, updateLocation } from "./controllers/practices.controller";
+export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, ReviewLocationRequest } from "./dtos/practices.dto";
 export { PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "./models/practice.model";
+export { getLocationServices, getOpeningHours, getServiceCatalog, setLocationServices, setOpeningHours } from "./controllers/location-details.controller";
+export { LocationServiceResponse, LocationServicesRequest, OpeningHoursRequest, OpeningHoursResponse, ServiceCatalogResponse, WeekResponse, toWeekResponse } from "./dtos/location-details.dto";
+export { SERVICE_CODES, WEEKDAYS, insideHours, isoWeekday } from "./models/location-details.model";
+export type { OpeningDay } from "./models/location-details.model";
