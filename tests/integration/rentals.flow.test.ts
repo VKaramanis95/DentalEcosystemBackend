@@ -6,9 +6,10 @@ assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
 const { prisma } = await import("@/platform/database/db");
+const { giveHours } = await import("../helpers/practices");
 const { usersService } = await import("@/modules/identity");
 const { practicesService } = await import("../helpers/practices");
-const { chairsService, rentalsService } = await import("@/modules/rent-a-chair");
+const { chairsService, commissionService, rentalsService } = await import("@/modules/rent-a-chair");
 
 const DOMAIN = "@rentals-flow.test.local";
 const email = (name: string): string => `${name}${DOMAIN}`;
@@ -61,6 +62,7 @@ describe("rentals flow", () => {
     const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Rental Clinic", location: address });
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
     const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    await giveHours(await load(ownerId), location.id, chair.id);
     await chairsService.publish(await load(ownerId), chair.id);
 
     const days = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: start, endDate: addDays(start, 2) }, message: "Endodontics" });
@@ -96,6 +98,7 @@ describe("rentals flow", () => {
     const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Rated Clinic", location: address });
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
     const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    await giveHours(await load(ownerId), location.id, chair.id);
     await chairsService.publish(await load(ownerId), chair.id);
 
     // A rental that ended yesterday (the service never creates past rentals, so it is written directly).
@@ -128,6 +131,7 @@ describe("rentals flow", () => {
     const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Cancel Clinic", location: address });
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
     const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    await giveHours(await load(ownerId), location.id, chair.id);
     await chairsService.publish(await load(ownerId), chair.id);
 
     for (const [index, offset] of [40, 41, 42].entries()) {
@@ -157,7 +161,7 @@ describe("rentals flow", () => {
     expect(await prisma.locationService.count({ where: { locationId: location.id } })).toBe(1);
   });
 
-  it("opening hours: shown with the chair → hourly rentals only while the clinic is open", async () => {
+  it("each chair has its own hours, apart from the patient hours: hourly renters pick hours inside them, day rentals work them", async () => {
     const ownerId = await createUser("host4", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const renterId = await createUser("renter4", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const adminId = await createUser("admin4", {});
@@ -167,16 +171,55 @@ describe("rentals flow", () => {
     const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Hours Clinic", location: address });
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
     const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    // Without its hours the chair cannot be published.
+    await expect(chairsService.publish(await load(ownerId), chair.id)).rejects.toMatchObject({ code: "CHAIR_NOT_READY", details: { missing: ["HOURS"] } });
+
+    // The chair is rented on weekdays 09:00–14:00 and 17:00–21:00; the dentist's own patients are seen at other hours.
+    const weekdays = [1, 2, 3, 4, 5].map((day) => ({ weekday: day, intervals: [{ opensAt: 540, closesAt: 840 }, { opensAt: 1020, closesAt: 1260 }] }));
+    await chairsService.setHours(await load(ownerId), chair.id, weekdays);
+    await locationDetailsService.setOpeningHours(await load(ownerId), location.id, [{ weekday: 6, intervals: [{ opensAt: 600, closesAt: 900 }] }]);
+    expect(await prisma.chairHours.count({ where: { resourceId: chair.id } })).toBe(10);
+    expect(await prisma.locationOpeningHours.count({ where: { locationId: location.id } })).toBe(1);
     await chairsService.publish(await load(ownerId), chair.id);
+    expect((await chairsService.findPublished(await load(renterId), chair.id)).chair.hours).toHaveLength(5);
 
-    const date = addDays(start, 60);
-    const weekday = ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-    await locationDetailsService.setOpeningHours(await load(ownerId), location.id, [{ weekday, intervals: [{ opensAt: 540, closesAt: 840 }, { opensAt: 1020, closesAt: 1260 }] }]);
-    const found = await chairsService.findPublished(await load(renterId), chair.id);
-    expect(found.openingHours).toHaveLength(1);
-
+    // A weekday 60 days ahead: the renter picks hours inside the chair's hours.
+    let date = addDays(start, 60);
+    while (((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 > 5) date = addDays(date, 1);
     await expect(rentalsService.request(await load(renterId), chair.id, { period: { unit: "HOUR", date, startHour: 18, endHour: 22 } })).rejects.toMatchObject({ details: { reason: "OUTSIDE_HOURS" } });
+    await expect(rentalsService.request(await load(renterId), chair.id, { period: { unit: "HOUR", date, startHour: 13, endHour: 18 } })).rejects.toMatchObject({ details: { reason: "OUTSIDE_HOURS" } });
     const evening = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "HOUR", date, startHour: 18, endHour: 21 } });
     expect((await rentalsService.accept(await load(ownerId), evening.rental.id)).view.rental.toSnapshot().status).toBe("ACCEPTED");
+
+    // A day rental over a whole week is worked in the chair's hours on their 5 days, and charged for those.
+    const week = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: addDays(start, 70), endDate: addDays(start, 76) } });
+    expect(week.rental.toSnapshot()).toMatchObject({ quantity: 5, totalMinor: 40000 });
+    expect(await prisma.chairRental.findUniqueOrThrow({ where: { id: week.rental.id }, select: { workWeek: true } })).toEqual({ workWeek: weekdays });
+  });
+
+  it("platform commission: changed by a finance admin, frozen on each request, kept in the history", async () => {
+    const ownerId = await createUser("host5", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    const renterId = await createUser("renter5", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    const adminId = await createUser("admin5", {});
+    await prisma.platformRoleAssignment.create({ data: { userId: adminId, role: "VERIFICATION_ADMIN" } });
+    const financeId = await createUser("finance5", {});
+    await prisma.platformRoleAssignment.create({ data: { userId: financeId, role: "SUPER_ADMIN" } });
+    const load = (id: string) => usersService.loadSignedInUser(id);
+    const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Commission Clinic", location: address });
+    await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
+    const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    await giveHours(await load(ownerId), location.id, chair.id);
+    await chairsService.publish(await load(ownerId), chair.id);
+
+    await commissionService.set(await load(financeId), 1250, "launch");
+    const first = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: addDays(start, 80), endDate: addDays(start, 80) } });
+    await commissionService.set(await load(financeId), 1500, "");
+    const second = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: addDays(start, 82), endDate: addDays(start, 82) } });
+
+    const stored = await prisma.chairRental.findMany({ where: { id: { in: [first.rental.id, second.rental.id] } }, select: { id: true, totalMinor: true, commissionBasisPoints: true, commissionMinor: true } });
+    expect(stored.find((row) => row.id === first.rental.id)).toEqual({ id: first.rental.id, totalMinor: 8000, commissionBasisPoints: 1250, commissionMinor: 1000 });
+    expect(stored.find((row) => row.id === second.rental.id)).toMatchObject({ commissionBasisPoints: 1500, commissionMinor: 1200 });
+    expect((await commissionService.history()).slice(0, 2).map((rate) => rate.basisPoints)).toEqual([1500, 1250]);
+    expect(await prisma.auditLog.count({ where: { action: "platform.commission_updated", actorUserId: financeId } })).toBe(2);
   });
 });

@@ -2,11 +2,9 @@ import { prisma } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
 import type { LocationServiceInput, LocationServiceItem, OpeningDay, ServiceCode } from "../models/location-details.model";
 
-/** Opening hours and services of an address; each is replaced as a whole. */
+/** The patient hours and the services of an address; each is replaced as a whole. */
 export interface LocationDetailsRepository {
   getOpeningHours(locationId: string, db?: DbClient): Promise<OpeningDay[]>;
-  /** Opening hours of several addresses at once (addresses without hours are left out). */
-  openingHoursFor(locationIds: string[], db?: DbClient): Promise<Map<string, OpeningDay[]>>;
   replaceOpeningHours(locationId: string, days: OpeningDay[], db?: DbClient): Promise<void>;
   getServices(locationId: string, db?: DbClient): Promise<LocationServiceItem[]>;
   replaceServices(locationId: string, items: LocationServiceInput[], db?: DbClient): Promise<void>;
@@ -26,14 +24,6 @@ function toWeek(rows: HourRow[]): OpeningDay[] {
 export class PrismaLocationDetailsRepository implements LocationDetailsRepository {
   async getOpeningHours(locationId: string, db: DbClient = prisma): Promise<OpeningDay[]> {
     return toWeek(await db.locationOpeningHours.findMany({ where: { locationId }, orderBy: [{ weekday: "asc" }, { slot: "asc" }] }));
-  }
-
-  async openingHoursFor(locationIds: string[], db: DbClient = prisma): Promise<Map<string, OpeningDay[]>> {
-    if (!locationIds.length) return new Map();
-    const rows = await db.locationOpeningHours.findMany({ where: { locationId: { in: locationIds } }, orderBy: [{ weekday: "asc" }, { slot: "asc" }] });
-    const byLocation = new Map<string, HourRow[]>();
-    for (const row of rows) byLocation.set(row.locationId, [...(byLocation.get(row.locationId) ?? []), row]);
-    return new Map([...byLocation.entries()].map(([id, list]) => [id, toWeek(list)]));
   }
 
   async replaceOpeningHours(locationId: string, days: OpeningDay[], db: DbClient = prisma): Promise<void> {

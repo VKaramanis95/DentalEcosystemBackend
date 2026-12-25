@@ -24,3 +24,8 @@ if (env.NODE_ENV !== "production") {
 }
 
 export const disconnectDatabase = () => prisma.$disconnect();
+
+/** JSON column helpers for modules (they may not import the generated client themselves). */
+export { Prisma as PrismaJson } from "@/generated/prisma/client";
+export type JsonValue = import("@/generated/prisma/client").Prisma.JsonValue;
+export type InputJsonValue = import("@/generated/prisma/client").Prisma.InputJsonValue;

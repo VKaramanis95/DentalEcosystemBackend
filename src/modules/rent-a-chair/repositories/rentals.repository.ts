@@ -1,6 +1,6 @@
-import type { LocationSummary, OrganizationSummary } from "@/modules/practices";
+import type { LocationSummary, OpeningDay, OrganizationSummary } from "@/modules/practices";
 import type { Page } from "@/platform/validation/pagination";
-import { prisma } from "@/platform/database/db";
+import { PrismaJson, prisma, type InputJsonValue, type JsonValue } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
 import { ChairRental, type NewRentalProps, type RentalProps, type RentalSide, type RentalStatus } from "../models/rental.model";
 import type { ChairRateUnit } from "../models/chair.model";
@@ -82,7 +82,8 @@ const LOCATION_SELECT = {
 // Read-only projection across practices and identity, so both sides of a rental can be shown in one query.
 const VIEW_SELECT = {
   id: true, chairId: true, renterId: true, unit: true, startsAt: true, endsAt: true, quantity: true, rateVersionId: true,
-  unitPriceMinor: true, totalMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
+  workWeek: true,
+  unitPriceMinor: true, totalMinor: true, commissionBasisPoints: true, commissionMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
   autoDeclined: true, requestedAt: true, decidedAt: true, decidedById: true,
   cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true,
   renter: { select: PARTY_SELECT },
@@ -111,17 +112,31 @@ const VIEW_SELECT = {
   },
 } as const;
 
-type RentalRow = Omit<RentalProps, "unit" | "status" | "currency" | "cancelledSide"> & { unit: string; status: string; currency: string; cancelledSide: string | null };
+type RentalRow = Omit<RentalProps, "unit" | "status" | "currency" | "cancelledSide" | "workWeek"> & {
+  unit: string;
+  status: string;
+  currency: string;
+  cancelledSide: string | null;
+  workWeek: JsonValue | null;
+};
 type PartyRow = Omit<RentalParty, "username" | "verificationStatus"> & { verificationStatus: string; publicUsername: { approvedUsername: string | null } | null };
 
 const toRental = (row: RentalRow): ChairRental =>
-  ChairRental.fromPersistence({ ...row, unit: row.unit as ChairRateUnit, status: row.status as RentalStatus, currency: "EUR", cancelledSide: row.cancelledSide as RentalSide | null });
+  ChairRental.fromPersistence({
+    ...row,
+    unit: row.unit as ChairRateUnit,
+    status: row.status as RentalStatus,
+    currency: "EUR",
+    cancelledSide: row.cancelledSide as RentalSide | null,
+    workWeek: (row.workWeek as OpeningDay[] | null) ?? null,
+  });
 
 const toParty = ({ publicUsername, ...person }: PartyRow): RentalParty => ({ ...person, username: publicUsername?.approvedUsername ?? null });
 
 const RENTAL_FIELDS = {
   id: true, chairId: true, renterId: true, unit: true, startsAt: true, endsAt: true, quantity: true, rateVersionId: true,
-  unitPriceMinor: true, totalMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
+  workWeek: true,
+  unitPriceMinor: true, totalMinor: true, commissionBasisPoints: true, commissionMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
   autoDeclined: true, requestedAt: true, decidedAt: true, decidedById: true,
   cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true,
 } as const;
@@ -150,7 +165,7 @@ function toView({ renter, chair, ...row }: ViewRow): RentalView {
 
 export class PrismaRentalsRepository implements RentalsRepository {
   async create(props: NewRentalProps, db: DbClient = prisma): Promise<ChairRental> {
-    const row = await db.chairRental.create({ data: props, select: RENTAL_FIELDS });
+    const row = await db.chairRental.create({ data: { ...props, workWeek: props.workWeek ? (props.workWeek as unknown as InputJsonValue) : PrismaJson.DbNull }, select: RENTAL_FIELDS });
     return toRental(row);
   }
 

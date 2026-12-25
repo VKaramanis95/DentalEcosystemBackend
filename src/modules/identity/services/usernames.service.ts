@@ -6,6 +6,8 @@ import type { DbClient, TransactionClient } from "@/platform/database/transactio
 import type { User } from "../models/user.model";
 import { PublicUsername, assertUsernameAllowed, normalizeUsername, type UsernameDecision, type UsernameState } from "../models/username.model";
 import { assertHasPermission } from "../policies/users.policy";
+import { rolesWithPermission } from "../policies/permissions";
+import { NOTIFICATION_LINKS, type Notifier } from "@/modules/notifications";
 import type { UsernameReviewItem, UsernamesRepository } from "../repositories/usernames.repository";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
 
@@ -14,6 +16,8 @@ export interface UsernamesServiceDeps {
   audit: AuditRecorder;
   runInTransaction: <T>(work: (tx: TransactionClient) => Promise<T>) => Promise<T>;
   now?: () => Date;
+  /** Notifications: staff about usernames to check, the user about the decision. */
+  notify?: Notifier;
 }
 
 /**
@@ -52,6 +56,14 @@ export class UsernamesService {
       if (existing && !existing.change(value, now)) return existing;
       await this.deps.usernames.save(record, tx);
       await this.audit(AUDIT_ACTIONS.usernameRequested, user.id, user.id, meta, { state: record.state }, tx);
+      if (record.state === "PENDING") {
+        await this.deps.notify?.toStaff(
+          rolesWithPermission("verification.review"),
+          { type: "ADMIN_USERNAME_REQUESTED", data: { username: record.username }, link: NOTIFICATION_LINKS.adminVerification },
+          tx,
+          user.id,
+        );
+      }
       return record;
     });
   }
@@ -70,6 +82,15 @@ export class UsernamesService {
       record.review(decision, actor.id, this.now(), reason);
       await this.deps.usernames.save(record, tx);
       await this.audit(AUDIT_ACTIONS.usernameReviewed, actor.id, userId, meta, { decision }, tx);
+      await this.deps.notify?.toUsers(
+        [userId],
+        {
+          type: decision === "APPROVED" ? "USERNAME_APPROVED" : "USERNAME_REJECTED",
+          data: { username: record.username, reason: decision === "APPROVED" ? null : reason },
+          link: NOTIFICATION_LINKS.profile,
+        },
+        tx,
+      );
       return record;
     });
   }

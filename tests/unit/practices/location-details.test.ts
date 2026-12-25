@@ -14,9 +14,6 @@ const clinic = { publicName: "Smile Clinic", legalName: "Smile IKE", location: {
 const at = (opens: string, closes: string) => ({ opensAt: parseClock(opens)!, closesAt: parseClock(closes)! });
 
 class InMemoryDetails implements LocationDetailsRepository {
-  async openingHoursFor(ids: string[]) {
-    return new Map(ids.filter((id) => this.hours.get(id)?.length).map((id) => [id, this.hours.get(id)!]));
-  }
   hours = new Map<string, OpeningDay[]>();
   services = new Map<string, LocationServiceItem[]>();
   async getOpeningHours(id: string) {

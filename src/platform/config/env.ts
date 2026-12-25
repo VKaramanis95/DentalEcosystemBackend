@@ -37,6 +37,13 @@ const EnvSchema = z.object({
    */
   MAIL_DRIVER: z.enum(["log"]).default("log"),
   MAIL_FROM: z.string().default("Dental Ecosystem <no-reply@localhost>"),
+  /** Public URL of the website, for links in emails (no trailing slash). */
+  WEBSITE_URL: z.url().default("http://localhost:3000"),
+  /**
+   * "true": `npm run notifications:send-emails` sends the waiting notification emails through MAIL_DRIVER.
+   * "false" (default until an email provider is chosen): notifications stay in the bell; emails wait in the outbox.
+   */
+  NOTIFICATION_EMAILS: z.enum(["true", "false"]).default("false"),
 
   /**
    * "true": new accounts start PENDING (limited access) and get a confirmation email; the link makes them ACTIVE.

@@ -53,7 +53,8 @@ step A (19 Dec 2026). Chairs are in [chairs.md](../rent-a-chair/chairs.md); open
 
 Needed for patient appointments later. The clinic owner keeps them; changing them does not send the address back to review.
 
-**Opening hours** – `GET|PUT /api/v1/locations/{id}/hours`
+**Patient hours** – `GET|PUT /api/v1/locations/{id}/hours` (23 Dec 2026): what the address offers the dentist's own patients, together with the services. Chairs for rent have their own hours (`PUT /api/v1/chairs/{id}/hours`); the patient hours never affect them.
+
 - Weekly, per weekday (1 = Monday … 7 = Sunday), up to 2 intervals a day, e.g. 09:00–14:00 and 17:00–21:00.
 - HH:MM in the address's timezone, 5-minute steps, `24:00` allowed for closing. Days not listed are closed.
 - No holidays or exceptions yet.
@@ -67,5 +68,5 @@ Needed for patient appointments later. The clinic owner keeps them; changing the
 
 ## Hourly rentals and opening hours (21 Dec 2026)
 
-- Hourly chair rentals are accepted only inside the address's opening hours, once it has them (400 `RENTAL_PERIOD`, reason OUTSIDE_HOURS). Day and month rentals are not limited. Find a chair shows the opening hours.
+- (Superseded on 22 Dec 2026 by the separate chair rental hours above.) Hourly chair rentals are accepted only inside the address's opening hours, once it has them (400 `RENTAL_PERIOD`, reason OUTSIDE_HOURS). Day and month rentals are not limited. Find a chair shows the opening hours.
 - Each dentist's own hours were tried and withdrawn on 21 Dec 2026 to keep things simple: only the clinic's opening hours exist (migration `20261222120000_remove_dentist_hours` drops the table).

@@ -5,6 +5,7 @@ assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
 const { prisma } = await import("@/platform/database/db");
+const { giveHours } = await import("../helpers/practices");
 const { usersService } = await import("@/modules/identity");
 const { practicesService } = await import("../helpers/practices");
 const { chairsService } = await import("@/modules/rent-a-chair");
@@ -61,6 +62,7 @@ describe("username and find a chair flow", () => {
     const search = async (extra: object = {}) => (await chairsService.searchPublished(await load(searcherId), { page: 1, limit: 100, q: "Πειραι", ...extra })).items;
     expect((await search()).map((item) => item.chair.id)).not.toContain(chair.id);
 
+    await giveHours(await load(ownerId), location.id, chair.id);
     await chairsService.publish(await load(ownerId), chair.id);
     const found = (await search()).find((item) => item.chair.id === chair.id);
     expect(found).toMatchObject({ municipality: "Πειραιάς", hostUsername: `${tag}_chairs` });

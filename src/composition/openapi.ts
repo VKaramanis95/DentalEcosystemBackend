@@ -37,7 +37,11 @@ import {
   ChairReviewResponse,
   CreateChairRequest,
   ReviewChairRequest,
+  SetChairHoursRequest,
   SetChairRatesRequest,
+  SetCommissionRequest,
+  CommissionRateResponse,
+  CommissionResponse,
   UpdateChairRequest,
   CreateRentalRequest,
   CancelRentalRequest,
@@ -46,6 +50,7 @@ import {
   RentalResponse,
   RentalStandingResponse,
 } from "@/modules/rent-a-chair";
+import { NotificationResponse, UnreadCountResponse, NOTIFICATION_TYPE_NAMES } from "@/modules/notifications";
 import { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameResponse, UsernameReviewResponse } from "@/modules/identity";
 import { MeResponse } from "@/modules/identity";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/pagination";
@@ -414,15 +419,15 @@ export const V1_PATHS: Record<string, JsonObject> = {
   "/api/v1/locations/{id}/hours": {
     get: {
       tags: ["Practices"],
-      summary: "Opening hours of an address",
-      description: "Clinic owner. The week in the address's own timezone; days not listed are closed.",
+      summary: "Patient hours of an address",
+      description: "Clinic owner. When the dentist sees his own patients, in the address's own timezone; days not listed are closed. Chairs for rent have their own hours (`/chairs/{id}/hours`).",
       security: signedIn,
       parameters: [idParam("Location id (UUID)")],
       responses: { "200": { description: "The week", content: json(dataOf({ $ref: "#/components/schemas/OpeningHours" })) }, ...errors(401, 403, 404) },
     },
     put: {
       tags: ["Practices"],
-      summary: "Set the opening hours",
+      summary: "Set the patient hours",
       description: "Clinic owner (verified). Replaces the whole week: per weekday (1 = Monday … 7 = Sunday) up to 2 intervals, HH:MM in 5-minute steps, closing after opening, no overlap (e.g. 09:00–14:00 and 17:00–21:00). Holidays and exceptions are not supported yet. Does not send the address back to review. 400 `OPENING_HOURS_INVALID` (`details.reason`: WEEKDAY, DUPLICATE_DAY, TOO_MANY_INTERVALS, TIME, STEP, ORDER, OVERLAP; `details.weekday`).",
       security: signedIn,
       parameters: [idParam("Location id (UUID)")],
@@ -536,7 +541,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Chair rentals"],
       summary: "Ask to rent a chair",
-      description: "Verified dentists, for a published chair of another clinic. The period is in the address\u2019s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = whole days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). It must start in the future (within a year) and be at least the chair\u2019s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
+      description: "Verified dentists, for a published chair of another clinic. The period is in the address\u2019s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). Hourly periods must fall inside the chair\u2019s hours (`reason` OUTSIDE_HOURS). Days and months are worked in the chair\u2019s hours on each day they are set; a day rental is charged per such day, and a period with none is refused (`reason` NO_WORKING_DAYS). The clinic\u2019s week is frozen on the rental (`workWeek`). It must start in the future (within a year) and be at least the chair\u2019s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateRentalRequest" }) },
@@ -686,10 +691,21 @@ export const V1_PATHS: Record<string, JsonObject> = {
     put: {
       tags: ["Chairs"],
       summary: "Set the prices",
-      description: "The full set of current prices, at most one per unit. Changes are kept as new versions and apply at once, without a new review.",
+      description: "The ways to rent the chair, at most one price per unit: by the hour (the renter picks hours inside the chair's hours, at least the minimum number of hours), by the day or by the calendar month (worked in the chair's hours). Changes are kept as new versions and apply at once, without a new review; accepted rentals keep their own price.",
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/SetChairRatesRequest" }) },
+      responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/chairs/{id}/hours": {
+    put: {
+      tags: ["Chairs"],
+      summary: "Set when the chair can be rented",
+      description: "Clinic owner. The whole week, per weekday (1 = Monday … 7 = Sunday) up to 2 intervals, HH:MM in 5-minute steps, closing after opening, no overlap; days left out are not offered. By the hour the renter picks hours inside them; by the day or month they are worked in full. Independent of the address's patient hours. Needed before publishing (`missingToPublish` HOURS). 400 `OPENING_HOURS_INVALID` (`details.reason`, `details.weekday`).",
+      security: signedIn,
+      parameters: [idParam("Chair id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/SetChairHoursRequest" }) },
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404) },
     },
   },
@@ -697,7 +713,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Chairs"],
       summary: "Publish",
-      description: "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price and a description (409 `CHAIR_NOT_READY`, `details.missing`). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
+      description: "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404, 409) },
@@ -711,6 +727,74 @@ export const V1_PATHS: Record<string, JsonObject> = {
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/notifications": {
+    get: {
+      tags: ["Notifications"],
+      summary: "My notifications",
+      description: `Signed in. Newest first; \`unread=true\` for unread only. \`meta.unread\` is the unread count. Each has a \`type\` (${NOTIFICATION_TYPE_NAMES.join(", ")}), \`data\` for the text and a \`link\` (website path). Staff also get the ADMIN_* types for things waiting for their check.`,
+      security: signedIn,
+      parameters: [
+        { name: "unread", in: "query", schema: { type: "string", enum: ["true", "false"] } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "Notifications", content: json(pageOf({ $ref: "#/components/schemas/Notification" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/notifications/unread-count": {
+    get: {
+      tags: ["Notifications"],
+      summary: "How many unread",
+      description: "Signed in. For the bell.",
+      security: signedIn,
+      responses: { "200": { description: "Unread count", content: json(dataOf({ $ref: "#/components/schemas/UnreadCount" })) }, ...errors(401) },
+    },
+  },
+  "/api/v1/notifications/{id}/read": {
+    post: {
+      tags: ["Notifications"],
+      summary: "Mark one read",
+      description: "Signed in; only your own (404 otherwise). Returns the unread count.",
+      security: signedIn,
+      parameters: [idParam("Notification id (UUID)")],
+      responses: { "200": { description: "Unread count", content: json(dataOf({ $ref: "#/components/schemas/UnreadCount" })) }, ...errors(400, 401, 404) },
+    },
+  },
+  "/api/v1/notifications/read-all": {
+    post: {
+      tags: ["Notifications"],
+      summary: "Mark all read",
+      description: "Signed in.",
+      security: signedIn,
+      responses: { "200": { description: "Unread count (0)", content: json(dataOf({ $ref: "#/components/schemas/UnreadCount" })) }, ...errors(401) },
+    },
+  },
+  "/api/v1/commission": {
+    get: {
+      tags: ["Rentals"],
+      summary: "The platform's commission now",
+      description: "Signed in. One percentage for everyone, taken from the owner's side of each chair rental: the renter pays the total, the owner receives the total minus the commission. 0 when none was ever set.",
+      security: signedIn,
+      responses: { "200": { description: "The rate in effect", content: json(dataOf({ $ref: "#/components/schemas/CommissionRate" })) }, ...errors(401) },
+    },
+    put: {
+      tags: ["Admin – finance"],
+      summary: "Change the commission",
+      description: `${staff("finance.manage")} 0–50%, at most two decimals, with an optional note. Applies to rental requests made from now on; every rental keeps the rate of its request. Kept in the history and the audit log.`,
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/SetCommissionRequest" }) },
+      responses: { "200": { description: "The new rate", content: json(dataOf({ $ref: "#/components/schemas/CommissionRate" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/commission/history": {
+    get: {
+      tags: ["Admin – finance"],
+      summary: "Commission history",
+      description: `${staff("finance.manage")} The rate now and every change, newest first.`,
+      security: signedIn,
+      responses: { "200": { description: "Current rate and history", content: json(dataOf({ $ref: "#/components/schemas/Commission" })) }, ...errors(401, 403) },
     },
   },
   "/api/v1/chairs/reviews": {
@@ -899,7 +983,13 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         ChairReview: schema(ChairReviewResponse),
         CreateChairRequest: schema(CreateChairRequest, "input"),
         UpdateChairRequest: schema(UpdateChairRequest, "input"),
+        SetChairHoursRequest: schema(SetChairHoursRequest, "input"),
         SetChairRatesRequest: schema(SetChairRatesRequest, "input"),
+        SetCommissionRequest: schema(SetCommissionRequest, "input"),
+        Notification: schema(NotificationResponse),
+        UnreadCount: schema(UnreadCountResponse),
+        CommissionRate: schema(CommissionRateResponse),
+        Commission: schema(CommissionResponse),
         ReviewChairRequest: schema(ReviewChairRequest),
         PublicChair: schema(PublicChairResponse),
         CreateRentalRequest: schema(CreateRentalRequest),

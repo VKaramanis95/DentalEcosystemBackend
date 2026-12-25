@@ -369,6 +369,47 @@
             },
             "type": "array"
           },
+          "hours": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weekday": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "weekday",
+                "intervals"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -498,6 +539,7 @@
           "exclusions",
           "facilities",
           "rates",
+          "hours",
           "missingToPublish",
           "needsCheck",
           "submittedAt",
@@ -591,6 +633,47 @@
                 "code",
                 "availability",
                 "extraPriceMinor"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hours": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weekday": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "weekday",
+                "intervals"
               ],
               "type": "object"
             },
@@ -875,6 +958,7 @@
           "exclusions",
           "facilities",
           "rates",
+          "hours",
           "missingToPublish",
           "needsCheck",
           "submittedAt",
@@ -933,6 +1017,165 @@
         },
         "required": [
           "publicName"
+        ],
+        "type": "object"
+      },
+      "Commission": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "additionalProperties": false,
+            "properties": {
+              "basisPoints": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "effectiveFrom": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "percent": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "percent",
+              "basisPoints",
+              "effectiveFrom",
+              "note"
+            ],
+            "type": "object"
+          },
+          "history": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "basisPoints": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "effectiveFrom": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "percent": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "percent",
+                "basisPoints",
+                "effectiveFrom",
+                "note"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "current",
+          "history"
+        ],
+        "type": "object"
+      },
+      "CommissionRate": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "basisPoints": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "effectiveFrom": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "percent": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "percent",
+          "basisPoints",
+          "effectiveFrom",
+          "note"
         ],
         "type": "object"
       },
@@ -2742,6 +2985,75 @@
         ],
         "type": "object"
       },
+      "Notification": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "LICENCE_APPROVED",
+              "LICENCE_REJECTED",
+              "USERNAME_APPROVED",
+              "USERNAME_REJECTED",
+              "LOCATION_APPROVED",
+              "LOCATION_REJECTED",
+              "CHAIR_TAKEN_DOWN",
+              "CHAIR_REACTIVATED",
+              "RENTAL_REQUESTED",
+              "RENTAL_ACCEPTED",
+              "RENTAL_DECLINED",
+              "RENTAL_AUTO_DECLINED",
+              "RENTAL_WITHDRAWN",
+              "RENTAL_CANCELLED",
+              "RENTAL_REVIEWED",
+              "RENTAL_BLOCKED",
+              "ADMIN_LICENCE_SUBMITTED",
+              "ADMIN_LOCATION_SUBMITTED",
+              "ADMIN_CHAIR_PUBLISHED",
+              "ADMIN_USERNAME_REQUESTED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "data",
+          "link",
+          "read",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "OpeningHours": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -2966,13 +3278,7 @@
             ],
             "type": "object"
           },
-          "id": {
-            "type": "string"
-          },
-          "isMine": {
-            "type": "boolean"
-          },
-          "openingHours": {
+          "hours": {
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -3012,6 +3318,12 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
           },
           "publishedAt": {
             "anyOf": [
@@ -3083,7 +3395,7 @@
           "rates",
           "area",
           "host",
-          "openingHours",
+          "hours",
           "isMine",
           "publishedAt"
         ],
@@ -3194,6 +3506,37 @@
               "code"
             ],
             "type": "object"
+          },
+          "commission": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "ownerNetMinor": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "percent": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "percent",
+                  "amountMinor",
+                  "ownerNetMinor"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "currency": {
             "const": "EUR",
@@ -3527,6 +3870,54 @@
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
+          },
+          "workWeek": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "intervals": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "closes": {
+                            "description": "Local time HH:MM; 24:00 closes at midnight",
+                            "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                            "type": "string"
+                          },
+                          "opens": {
+                            "description": "Local time HH:MM; 24:00 closes at midnight",
+                            "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "opens",
+                          "closes"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "weekday": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "weekday",
+                    "intervals"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3537,8 +3928,10 @@
           "startsAt",
           "endsAt",
           "quantity",
+          "workWeek",
           "unitPriceMinor",
           "totalMinor",
+          "commission",
           "currency",
           "taxIncluded",
           "message",
@@ -3872,6 +4265,57 @@
         ],
         "type": "object"
       },
+      "SetChairHoursRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "days": {
+            "items": {
+              "properties": {
+                "intervals": {
+                  "items": {
+                    "properties": {
+                      "closes": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      },
+                      "opens": {
+                        "description": "Local time HH:MM; 24:00 closes at midnight",
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "opens",
+                      "closes"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 2,
+                  "type": "array"
+                },
+                "weekday": {
+                  "description": "1 = Monday … 7 = Sunday",
+                  "maximum": 7,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "weekday",
+                "intervals"
+              ],
+              "type": "object"
+            },
+            "maxItems": 7,
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "type": "object"
+      },
       "SetChairRatesRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
@@ -3917,6 +4361,25 @@
         ],
         "type": "object"
       },
+      "SetCommissionRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "percent": {
+            "maximum": 50,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "percent"
+        ],
+        "type": "object"
+      },
       "StaffRoleRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -3934,6 +4397,21 @@
         },
         "required": [
           "role"
+        ],
+        "type": "object"
+      },
+      "UnreadCount": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "unread": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
         ],
         "type": "object"
       },
@@ -6720,7 +7198,7 @@
     },
     "/api/v1/chair-listings/{id}/rentals": {
       "post": {
-        "description": "Verified dentists, for a published chair of another clinic. The period is in the address’s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = whole days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). It must start in the future (within a year) and be at least the chair’s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
+        "description": "Verified dentists, for a published chair of another clinic. The period is in the address’s local time: `HOUR` = whole hours of one day (`date`, `startHour`, `endHour` up to 24), `DAY` = days from `startDate` to `endDate` inclusive, `CALENDAR_MONTH` = `months` whole months from `startMonth` (YYYY-MM). Hourly periods must fall inside the chair’s hours (`reason` OUTSIDE_HOURS). Days and months are worked in the chair’s hours on each day they are set; a day rental is charged per such day, and a period with none is refused (`reason` NO_WORKING_DAYS). The clinic’s week is frozen on the rental (`workWeek`). It must start in the future (within a year) and be at least the chair’s minimum for that unit (400 `RENTAL_MINIMUM`, `details.minimum`); the unit must be offered (400 `RENTAL_PERIOD`, `details.reason`). The price is frozen from the current price. 409 `CHAIR_NOT_AVAILABLE` if part of the time is already rented, `RENTAL_DUPLICATE` if you already asked for that time, `OWN_CHAIR` for your own clinic; 400 `RENTAL_CONTACT_DETAILS` for phone numbers, emails or links in the message.",
         "parameters": [
           {
             "description": "Chair id (UUID)",
@@ -7138,9 +7616,108 @@
         ]
       }
     },
+    "/api/v1/chairs/{id}/hours": {
+      "put": {
+        "description": "Clinic owner. The whole week, per weekday (1 = Monday … 7 = Sunday) up to 2 intervals, HH:MM in 5-minute steps, closing after opening, no overlap; days left out are not offered. By the hour the renter picks hours inside them; by the day or month they are worked in full. Independent of the address's patient hours. Needed before publishing (`missingToPublish` HOURS). 400 `OPENING_HOURS_INVALID` (`details.reason`, `details.weekday`).",
+        "parameters": [
+          {
+            "description": "Chair id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetChairHoursRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Chair"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The chair"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set when the chair can be rented",
+        "tags": [
+          "Chairs"
+        ]
+      }
+    },
     "/api/v1/chairs/{id}/publish": {
       "post": {
-        "description": "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price and a description (409 `CHAIR_NOT_READY`, `details.missing`). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
+        "description": "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
         "parameters": [
           {
             "description": "Chair id (UUID)",
@@ -7239,7 +7816,7 @@
     },
     "/api/v1/chairs/{id}/rates": {
       "put": {
-        "description": "The full set of current prices, at most one per unit. Changes are kept as new versions and apply at once, without a new review.",
+        "description": "The ways to rent the chair, at most one price per unit: by the hour (the renter picks hours inside the chair's hours, at least the minimum number of hours), by the day or by the calendar month (worked in the chair's hours). Changes are kept as new versions and apply at once, without a new review; accepted rentals keep their own price.",
         "parameters": [
           {
             "description": "Chair id (UUID)",
@@ -8083,6 +8660,185 @@
         ]
       }
     },
+    "/api/v1/commission": {
+      "get": {
+        "description": "Signed in. One percentage for everyone, taken from the owner's side of each chair rental: the renter pays the total, the owner receives the total minus the commission. 0 when none was ever set.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CommissionRate"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rate in effect"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "The platform's commission now",
+        "tags": [
+          "Rentals"
+        ]
+      },
+      "put": {
+        "description": "Staff only. Needs an ACTIVE account with the **finance.manage** permission. 0–50%, at most two decimals, with an optional note. Applies to rental requests made from now on; every rental keeps the rate of its request. Kept in the history and the audit log.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCommissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CommissionRate"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The new rate"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change the commission",
+        "tags": [
+          "Admin – finance"
+        ]
+      }
+    },
+    "/api/v1/commission/history": {
+      "get": {
+        "description": "Staff only. Needs an ACTIVE account with the **finance.manage** permission. The rate now and every change, newest first.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Commission"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current rate and history"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Commission history",
+        "tags": [
+          "Admin – finance"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "responses": {
@@ -8912,7 +9668,7 @@
     },
     "/api/v1/locations/{id}/hours": {
       "get": {
-        "description": "Clinic owner. The week in the address's own timezone; days not listed are closed.",
+        "description": "Clinic owner. When the dentist sees his own patients, in the address's own timezone; days not listed are closed. Chairs for rent have their own hours (`/chairs/{id}/hours`).",
         "parameters": [
           {
             "description": "Location id (UUID)",
@@ -8983,7 +9739,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Opening hours of an address",
+        "summary": "Patient hours of an address",
         "tags": [
           "Practices"
         ]
@@ -9080,7 +9836,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Set the opening hours",
+        "summary": "Set the patient hours",
         "tags": [
           "Practices"
         ]
@@ -9453,6 +10209,285 @@
         "summary": "Set the services",
         "tags": [
           "Practices"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "description": "Signed in. Newest first; `unread=true` for unread only. `meta.unread` is the unread count. Each has a `type` (LICENCE_APPROVED, LICENCE_REJECTED, USERNAME_APPROVED, USERNAME_REJECTED, LOCATION_APPROVED, LOCATION_REJECTED, CHAIR_TAKEN_DOWN, CHAIR_REACTIVATED, RENTAL_REQUESTED, RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED, RENTAL_WITHDRAWN, RENTAL_CANCELLED, RENTAL_REVIEWED, RENTAL_BLOCKED, ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED), `data` for the text and a `link` (website path). Staff also get the ADMIN_* types for things waiting for their check.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "unread",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Notification"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Notifications"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My notifications",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "description": "Signed in.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnreadCount"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unread count (0)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Mark all read",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "description": "Signed in. For the bell.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnreadCount"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unread count"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "How many unread",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "description": "Signed in; only your own (404 otherwise). Returns the unread count.",
+        "parameters": [
+          {
+            "description": "Notification id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnreadCount"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unread count"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Mark one read",
+        "tags": [
+          "Notifications"
         ]
       }
     },

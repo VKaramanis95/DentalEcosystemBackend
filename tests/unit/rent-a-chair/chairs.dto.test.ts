@@ -24,6 +24,7 @@ describe("chair DTOs", () => {
 
   it("checks prices: whole cents above zero, one per unit", () => {
     expect(SetChairRatesRequest.parse({ rates: [{ unit: "DAY", priceMinor: 8000 }] }).rates[0]).toEqual({ unit: "DAY", priceMinor: 8000, minimumUnits: 1, taxIncluded: true });
+    expect(SetChairRatesRequest.parse({ rates: [{ unit: "HOUR", priceMinor: 2500, minimumUnits: 2 }] }).rates[0]).toMatchObject({ minimumUnits: 2 });
     expect(SetChairRatesRequest.safeParse({ rates: [] }).success).toBe(true);
     expect(SetChairRatesRequest.safeParse({ rates: [{ unit: "DAY", priceMinor: 0 }] }).success).toBe(false);
     expect(SetChairRatesRequest.safeParse({ rates: [{ unit: "DAY", priceMinor: 80.5 }] }).success).toBe(false);

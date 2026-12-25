@@ -1,5 +1,4 @@
-import type { OpeningDay } from "@/modules/practices";
-import type { LocationSummary, OrganizationSummary, PersonSummary } from "@/modules/practices";
+import type { LocationSummary, OpeningDay, OrganizationSummary, PersonSummary } from "@/modules/practices";
 import type { Page } from "@/platform/validation/pagination";
 import { prisma } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
@@ -23,6 +22,8 @@ export interface ChairRecord {
   listing: ChairListing;
   /** Every price version, oldest first; `currentRates()` picks the current ones. */
   rateVersions: ChairRateVersion[];
+  /** When the chair can be rented (set per chair): every rental, by the hour, day or month, falls inside them. */
+  hours: OpeningDay[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,8 +48,6 @@ export interface PublishedChair {
   hostId: string | null;
   /** Visible ratings as a host; filled in by the service. */
   hostRating?: { average: number | null; count: number };
-  /** The address's weekly opening hours; filled in by the service ([] when not set). */
-  openingHours?: OpeningDay[];
   /** Whether the person searching owns this clinic. */
   ownedBySearcher: boolean;
 }
@@ -88,6 +87,7 @@ export interface ChairsRepository {
   /** Saves the listing's content, facilities and state. */
   saveListing(listing: ChairListing, db?: DbClient): Promise<void>;
   addRateVersions(listingId: string, versions: (ChairRateInput & { active: boolean })[], createdById: string, now: Date, db?: DbClient): Promise<void>;
+  replaceHours(chairId: string, days: OpeningDay[], db?: DbClient): Promise<void>;
   delete(chairId: string, db?: DbClient): Promise<void>;
   /** PUBLISHED listings at APPROVED addresses, newest first. */
   searchPublished(query: PublishedChairQuery, db?: DbClient): Promise<PublishedChair[]>;
@@ -115,7 +115,19 @@ const LISTING_SELECT = {
   },
 };
 
-const CHAIR_SELECT = { id: true, locationId: true, code: true, type: true, createdAt: true, updatedAt: true, listing: { select: LISTING_SELECT } } as const;
+const HOURS_SELECT = { orderBy: [{ weekday: "asc" as const }, { slot: "asc" as const }], select: { weekday: true, opensAt: true, closesAt: true } };
+
+const CHAIR_SELECT = {
+  id: true,
+  locationId: true,
+  code: true,
+  type: true,
+  createdAt: true,
+  updatedAt: true,
+  listing: { select: LISTING_SELECT },
+  // When the chair can be rented: every rental falls inside these hours.
+  hours: HOURS_SELECT,
+} as const;
 
 const LOCATION_SELECT = {
   id: true, organizationId: true, label: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, countryCode: true,
@@ -127,7 +139,27 @@ type ListingRow = Omit<ChairListingProps, "state" | "facilities"> & {
   facilities: { code: string; availability: string; extraPriceMinor: number | null }[];
   rates: { id: string; unit: string; active: boolean; priceMinor: number; currency: string; minimumUnits: number; taxIncluded: boolean; effectiveFrom: Date }[];
 };
-type ChairRow = { id: string; locationId: string; code: string; type: string; createdAt: Date; updatedAt: Date; listing: ListingRow | null };
+type HourRow = { weekday: number; opensAt: number; closesAt: number };
+type ChairRow = {
+  id: string;
+  locationId: string;
+  code: string;
+  type: string;
+  createdAt: Date;
+  updatedAt: Date;
+  listing: ListingRow | null;
+  hours: HourRow[];
+};
+
+function toWeek(rows: HourRow[]): OpeningDay[] {
+  const days = new Map<number, OpeningDay>();
+  for (const row of rows) {
+    const day = days.get(row.weekday) ?? { weekday: row.weekday, intervals: [] };
+    day.intervals.push({ opensAt: row.opensAt, closesAt: row.closesAt });
+    days.set(row.weekday, day);
+  }
+  return [...days.values()];
+}
 
 function toChair(row: ChairRow): ChairRecord {
   const { rates, facilities, state, ...listing } = row.listing!;
@@ -140,6 +172,7 @@ function toChair(row: ChairRow): ChairRecord {
     updatedAt: row.updatedAt,
     listing: ChairListing.fromPersistence({ ...listing, state: state as ChairListingState, facilities: facilities as ChairFacility[] }),
     rateVersions: rates.map((rate) => ({ ...rate, unit: rate.unit as ChairRateVersion["unit"], currency: "EUR" })),
+    hours: toWeek(row.hours),
   };
 }
 
@@ -257,6 +290,12 @@ export class PrismaChairsRepository implements ChairsRepository {
   async addRateVersions(listingId: string, versions: (ChairRateInput & { active: boolean })[], createdById: string, now: Date, db: DbClient = prisma): Promise<void> {
     if (!versions.length) return;
     await db.chairRateVersion.createMany({ data: versions.map((version) => ({ ...version, listingId, effectiveFrom: now, createdById })) });
+  }
+
+  async replaceHours(chairId: string, days: OpeningDay[], db: DbClient = prisma): Promise<void> {
+    await db.chairHours.deleteMany({ where: { resourceId: chairId } });
+    const data = days.flatMap((day) => day.intervals.map((interval, slot) => ({ resourceId: chairId, weekday: day.weekday, slot, ...interval })));
+    if (data.length) await db.chairHours.createMany({ data });
   }
 
   async delete(chairId: string, db: DbClient = prisma): Promise<void> {

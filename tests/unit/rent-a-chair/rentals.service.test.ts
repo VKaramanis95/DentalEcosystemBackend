@@ -4,7 +4,7 @@ import { RentalsService } from "@/modules/rent-a-chair/services/rentals.service"
 import { toRentalResponse } from "@/modules/rent-a-chair/dtos/rentals.dto";
 import type { ChairRateInput } from "@/modules/rent-a-chair/models/chair.model";
 import { PracticesService } from "@/modules/practices/services/practices.service";
-import { FakeAudit, InMemoryChairsRepository, InMemoryPracticesRepository, InMemoryRentalsRepository, InMemoryReviewsRepository, fakeTransactionRunner } from "../../helpers/fakes";
+import { FakeAudit, FakeNotifier, InMemoryChairsRepository, InMemoryPracticesRepository, InMemoryRentalsRepository, InMemoryReviewsRepository, fakeTransactionRunner } from "../../helpers/fakes";
 import { buildStaff, buildUser } from "../../helpers/users";
 
 const NOW = new Date("2027-01-05T10:00:00.000Z");
@@ -28,7 +28,8 @@ const threeDays = { period: { unit: "DAY" as const, startDate: "2027-01-12", end
 const morning = { period: { unit: "HOUR" as const, date: "2027-01-13", startHour: 9, endHour: 13 } };
 
 describe("RentalsService", () => {
-  const openingHours = new Map<string, { weekday: number; intervals: { opensAt: number; closesAt: number }[] }[]>();
+  /** The clinic is open every day 07:00–22:00; the chair is offered every day 08:00–21:00 unless a test changes it. */
+  const openingWeek = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, intervals: [{ opensAt: 420, closesAt: 1320 }] }));
   let practices: InMemoryPracticesRepository;
   let chairs: InMemoryChairsRepository;
   let rentals: InMemoryRentalsRepository;
@@ -43,23 +44,30 @@ describe("RentalsService", () => {
   const second = verified(SECOND_ID);
   const admin = buildStaff(["VERIFICATION_ADMIN"]);
 
+  let notify = new FakeNotifier();
+  /** The platform's commission at the time of the request (basis points). */
+  let commission = 0;
+
   async function publishedChair() {
     const { organization, location } = await practicesService.createClinic(owner, { publicName: "Smile Marousi", location: address });
     await practicesService.reviewLocation(admin, location.id, "APPROVED", null);
     const { chair } = await chairsService.create(owner, location.id, chairInput);
+    await chairsService.setHours(owner, chair.id, openingWeek);
     await chairsService.publish(owner, chair.id);
     return { chairId: chair.id, locationId: location.id, organizationId: organization.id };
   }
 
   beforeEach(() => {
     now = NOW;
+    commission = 0;
+    notify = new FakeNotifier();
     practices = new InMemoryPracticesRepository();
     chairs = new InMemoryChairsRepository(practices);
     rentals = new InMemoryRentalsRepository(chairs, practices);
     reviews = new InMemoryReviewsRepository();
     audit = new FakeAudit();
     const tx = fakeTransactionRunner();
-    service = new RentalsService({ rentals, reviews, chairs, practices: { getLocationSummary: (id, db) => practicesService.getLocationSummary(id, db), isLocationOwner: (u, l, db) => practicesService.isLocationOwner(u, l, db), openingHoursFor: async (ids) => new Map(ids.filter((id) => openingHours.has(id)).map((id) => [id, openingHours.get(id)!])) }, audit, runInTransaction: tx.run, now: () => now });
+    service = new RentalsService({ rentals, reviews, chairs, practices: { getLocationSummary: (id, db) => practicesService.getLocationSummary(id, db), isLocationOwner: (u, l, db) => practicesService.isLocationOwner(u, l, db) }, audit, runInTransaction: tx.run, now: () => now, commissionBasisPoints: async () => commission, notify, locationOwnerIds: (id, db) => practicesService.locationOwnerIds(id, db) });
     practicesService = new PracticesService({
       practices, audit, runInTransaction: tx.run, now: () => now,
       usageChecks: [async (locationId, db) => ((await service.hasActiveAtLocation(locationId, db)) ? ["CHAIR_RENTALS"] : [])],
@@ -107,6 +115,40 @@ describe("RentalsService", () => {
       owner: { name: "Giorgos Dimakis", email: "dimakis@test.gr" },
     });
     expect(toRentalResponse(accepted, OWNER_ID).renter).toMatchObject({ name: "Rita Papa", email: "rita@test.gr" });
+  });
+
+  it("notifies the other side at each step: request, decision, auto-decline, cancellation, rating", async () => {
+    const { chairId } = await publishedChair();
+    const first = await service.request(renter, chairId, threeDays);
+    const clash = await service.request(second, chairId, threeDays);
+    expect(notify.typesFor(OWNER_ID)).toEqual(["RENTAL_REQUESTED", "RENTAL_REQUESTED"]);
+    expect(notify.sent[0]).toMatchObject({ data: { code: "Chair 1", unit: "DAY" }, link: "/dashboard/dentist/locations?view=owner" });
+    expect(JSON.stringify(notify.sent)).not.toContain("rita@test.gr");
+
+    await service.accept(owner, first.rental.id);
+    expect(notify.typesFor(RENTER_ID)).toEqual(["RENTAL_ACCEPTED"]);
+    expect(notify.typesFor(SECOND_ID)).toEqual(["RENTAL_AUTO_DECLINED"]);
+    expect(notify.sent.find((item) => item.userId === RENTER_ID)!.link).toBe("/dashboard/dentist/locations?view=rentals");
+
+    await service.cancel(owner, first.rental.id, "Sorry, the chair is under repair");
+    expect(notify.typesFor(RENTER_ID)).toEqual(["RENTAL_ACCEPTED", "RENTAL_CANCELLED"]);
+    expect(notify.sent.at(-1)).toMatchObject({ data: { by: "HOST", reason: "Sorry, the chair is under repair" } });
+    expect(clash.rental.id).toBeTruthy();
+  });
+
+  it("freezes the platform's commission on each request and shows it to the owner only", async () => {
+    const { chairId } = await publishedChair();
+    commission = 1000; // 10%
+    const first = await service.request(renter, chairId, threeDays);
+    const total = first.rental.totalMinor;
+    expect(first.rental.toSnapshot()).toMatchObject({ commissionBasisPoints: 1000, commissionMinor: Math.round(total / 10) });
+    expect(toRentalResponse(first, OWNER_ID).commission).toEqual({ percent: 10, amountMinor: Math.round(total / 10), ownerNetMinor: total - Math.round(total / 10) });
+    expect(toRentalResponse(first, RENTER_ID)).toMatchObject({ totalMinor: total, commission: null });
+
+    // A later change applies to new requests only.
+    commission = 1500;
+    const { view } = await service.accept(owner, first.rental.id);
+    expect(toRentalResponse(view, OWNER_ID).commission?.percent).toBe(10);
   });
 
   it("on acceptance declines waiting requests for overlapping times automatically, and refuses that time afterwards", async () => {
@@ -229,9 +271,9 @@ describe("RentalsService", () => {
 
     const late = await service.request(renter, chairId, { period: { unit: "DAY", startDate: "2027-01-20", endDate: "2027-01-20" } });
     await service.accept(owner, late.rental.id);
-    expect(toRentalResponse(await service.get(owner, late.rental.id), OWNER_ID, now).cancel).toMatchObject({ canCancel: true, deadline: "2027-01-17T22:00:00.000Z" });
+    expect(toRentalResponse(await service.get(owner, late.rental.id), OWNER_ID, now).cancel).toMatchObject({ canCancel: true, deadline: "2027-01-18T05:00:00.000Z" });
     now = new Date("2027-01-18T10:00:00.000Z");
-    await expect(service.cancel(owner, late.rental.id, null)).rejects.toMatchObject({ code: "RENTAL_CANCEL_TOO_LATE", details: { deadline: "2027-01-17T22:00:00.000Z" } });
+    await expect(service.cancel(owner, late.rental.id, null)).rejects.toMatchObject({ code: "RENTAL_CANCEL_TOO_LATE", details: { deadline: "2027-01-18T05:00:00.000Z" } });
   });
 
   it("blocks a renter for 14 days after the 3rd cancellation within 90 days", async () => {
@@ -271,18 +313,40 @@ describe("RentalsService", () => {
     expect((await chairsService.searchPublished(second, { page: 1, limit: 20 })).items).toHaveLength(1);
   });
 
-  it("accepts hourly rentals only while the address is open, once it has opening hours", async () => {
-    const { chairId, locationId } = await publishedChair();
-    // 13 Jan 2027 is a Wednesday (3): open 09:00–14:00 and 17:00–21:00.
-    openingHours.set(locationId, [{ weekday: 3, intervals: [{ opensAt: 540, closesAt: 840 }, { opensAt: 1020, closesAt: 1260 }] }]);
+  it("accepts hourly rentals only inside the chair's hours, at the hours the renter picks", async () => {
+    const { chairId } = await publishedChair();
+    // 13 Jan 2027 is a Wednesday (3): chairs can be rented only on Wednesdays, 09:00–14:00 and 17:00–21:00.
+    await chairsService.setHours(owner, chairId, [{ weekday: 3, intervals: [{ opensAt: 540, closesAt: 840 }, { opensAt: 1020, closesAt: 1260 }] }]);
     expect((await service.request(renter, chairId, morning)).rental.toSnapshot().status).toBe("PENDING");
     const evening = (startHour: number, endHour: number) => ({ period: { unit: "HOUR" as const, date: "2027-01-13", startHour, endHour } });
     await expect(service.request(second, chairId, evening(18, 22))).rejects.toMatchObject({ code: "RENTAL_PERIOD", details: { reason: "OUTSIDE_HOURS" } });
     await expect(service.request(second, chairId, evening(13, 18))).rejects.toMatchObject({ details: { reason: "OUTSIDE_HOURS" } });
     await expect(service.request(second, chairId, { period: { unit: "HOUR", date: "2027-01-14", startHour: 9, endHour: 11 } })).rejects.toMatchObject({ details: { reason: "OUTSIDE_HOURS" } });
     expect((await service.request(second, chairId, evening(18, 21))).rental.toSnapshot().status).toBe("PENDING");
-    // Days and months are not limited by hours.
-    expect((await service.request(second, chairId, { period: { unit: "DAY", startDate: "2027-01-20", endDate: "2027-01-21" } })).rental.toSnapshot().status).toBe("PENDING");
-    openingHours.clear();
+    // A day rental is worked in the same chair hours: Wednesday 20 Jan counts, Thursday does not.
+    expect((await service.request(second, chairId, { period: { unit: "DAY", startDate: "2027-01-20", endDate: "2027-01-21" } })).rental.toSnapshot()).toMatchObject({ status: "PENDING", quantity: 1 });
+  });
+
+  it("works day and month rentals in the chair's hours and charges only the days they are set", async () => {
+    const { chairId } = await publishedChair();
+    // The clinic is open Monday to Friday 09:00–14:00 and closed at the weekend.
+    const clinic = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, intervals: [{ opensAt: 540, closesAt: 840 }] }));
+    await chairsService.setHours(owner, chairId, clinic);
+    // Fri 15 → Mon 18 Jan 2027: Friday and Monday are worked, the weekend is not.
+    const view = await service.request(renter, chairId, { period: { unit: "DAY", startDate: "2027-01-15", endDate: "2027-01-18" } });
+    expect(view.rental.toSnapshot()).toMatchObject({
+      quantity: 2, totalMinor: 16000, workWeek: clinic,
+      startsAt: new Date("2027-01-15T07:00:00.000Z"), endsAt: new Date("2027-01-18T12:00:00.000Z"),
+    });
+    expect(toRentalResponse(view, RENTER_ID, now).workWeek?.[0]).toEqual({ weekday: 1, intervals: [{ opens: "09:00", closes: "14:00" }] });
+    await service.accept(owner, view.rental.id);
+    // By the hour: the afternoon is outside the chair's hours, the morning is already taken.
+    await expect(service.request(second, chairId, { period: { unit: "HOUR", date: "2027-01-15", startHour: 15, endHour: 18 } })).rejects.toMatchObject({ details: { reason: "OUTSIDE_HOURS" } });
+    await expect(service.request(second, chairId, { period: { unit: "HOUR", date: "2027-01-15", startHour: 10, endHour: 12 } })).rejects.toMatchObject({ code: "CHAIR_NOT_AVAILABLE" });
+    await expect(service.request(second, chairId, { period: { unit: "DAY", startDate: "2027-01-16", endDate: "2027-01-17" } })).rejects.toMatchObject({ details: { reason: "NO_WORKING_DAYS" } });
+    // A month is worked on the same days; the price is per month.
+    await chairsService.setRates(owner, chairId, [...chairInput.rates, { unit: "CALENDAR_MONTH", priceMinor: 150000, minimumUnits: 1, taxIncluded: true }]);
+    const month = await service.request(second, chairId, { period: { unit: "CALENDAR_MONTH", startMonth: "2027-03", months: 1 } });
+    expect(month.rental.toSnapshot()).toMatchObject({ quantity: 1, startsAt: new Date("2027-03-01T07:00:00.000Z"), endsAt: new Date("2027-03-31T11:00:00.000Z") });
   });
 });

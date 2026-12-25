@@ -1,4 +1,4 @@
-import { WeekResponse, toWeekResponse } from "@/modules/practices";
+import { WeekRequest, WeekResponse, toOpeningDays, toWeekResponse } from "@/modules/practices";
 import { z } from "zod";
 import { paginationQuery } from "@/platform/validation/pagination";
 import {
@@ -14,6 +14,7 @@ import {
   MAX_MINIMUM_UNITS,
   MAX_PRICE_MINOR,
   currentRates,
+  type ChairRateVersion,
 } from "../models/chair.model";
 import type { LocationSummary } from "@/modules/practices";
 import type { ChairReviewItem } from "../repositories/chairs.repository";
@@ -25,6 +26,10 @@ import type { ChairRecord, PublishedChair } from "../repositories/chairs.reposit
 
 const cents = z.number().int().min(0).max(MAX_PRICE_MINOR);
 
+/**
+ * One way to rent the chair: by the hour (inside the chair's hours), the day or the calendar month (worked in the
+ * clinic's rental hours), with its price and minimum (e.g. at least 2 hours).
+ */
 export const ChairRateRequest = z.object({
   unit: z.enum(CHAIR_RATE_UNITS),
   priceMinor: cents.min(1),
@@ -72,6 +77,10 @@ export const CreateChairRequest = z.object({ ...ChairContentFields, rates: Rates
 /** PUT /api/v1/chairs/{id}/rates – the full set of current prices. */
 export const SetChairRatesRequest = z.object({ rates: Rates });
 
+/** PUT /api/v1/chairs/{id}/hours – when the chair can be rented: the whole week; days left out are not offered. */
+export const SetChairHoursRequest = WeekRequest;
+export const toChairHours = toOpeningDays;
+
 /** GET /api/v1/chairs/reviews?state=&page=&limit= */
 export const ChairReviewsQuery = paginationQuery(["submittedAt"]).extend({
   state: z.enum(CHAIR_LISTING_STATES).optional(),
@@ -112,6 +121,11 @@ export const ChairRateResponse = z.object({
   effectiveFrom: z.iso.datetime(),
 });
 
+function toRateResponse(rate: ChairRateVersion): z.infer<typeof ChairRateResponse> {
+  const { unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom } = rate;
+  return { unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom: effectiveFrom.toISOString() };
+}
+
 export const ChairResponse = z.object({
   id: z.string(),
   locationId: z.string(),
@@ -125,7 +139,9 @@ export const ChairResponse = z.object({
   facilities: z.array(z.object({ code: z.enum(CHAIR_FACILITY_CODES), availability: z.enum(["INCLUDED", "EXTRA"]), extraPriceMinor: z.number().int().nullable() })),
   /** Current prices only. */
   rates: z.array(ChairRateResponse),
-  /** What is missing before it can be published: APPROVED_ADDRESS, PRICE, DESCRIPTION, EXTRA_PRICE. */
+  /** When the chair can be rented: every rental falls inside these hours. */
+  hours: WeekResponse,
+  /** What is missing before it can be published: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE. */
   missingToPublish: z.array(z.string()),
   /** Published but not yet checked by staff since the last change. */
   needsCheck: z.boolean(),
@@ -158,14 +174,14 @@ export const PublicChairResponse = z.object({
     /** Visible ratings from renters: average stars (one decimal, null without any) and how many. */
     rating: z.object({ average: z.number().nullable(), count: z.number().int() }),
   }),
-  /** Weekly opening hours of the address; hourly rentals must fall inside them. Empty when not set. */
-  openingHours: WeekResponse,
+  /** When the chair can be rented: hourly renters pick hours inside them; days and months are worked in them. */
+  hours: WeekResponse,
   /** True when the searcher owns this clinic (only on the detail read). */
   isMine: z.boolean(),
   publishedAt: z.iso.datetime().nullable(),
 });
 
-export function toPublicChairResponse({ chair, municipality, hostUsername, hostRating, openingHours, ownedBySearcher }: PublishedChair): z.infer<typeof PublicChairResponse> {
+export function toPublicChairResponse({ chair, municipality, hostUsername, hostRating, ownedBySearcher }: PublishedChair): z.infer<typeof PublicChairResponse> {
   const { listing } = chair;
   return {
     id: chair.id,
@@ -174,12 +190,10 @@ export function toPublicChairResponse({ chair, municipality, hostUsername, hostR
     conditions: listing.conditions,
     exclusions: listing.exclusions,
     facilities: listing.facilities,
-    rates: currentRates(chair.rateVersions).map(({ unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom }) => ({
-      unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom: effectiveFrom.toISOString(),
-    })),
+    rates: currentRates(chair.rateVersions).map(toRateResponse),
     area: { municipality },
     host: { username: hostUsername, rating: hostRating ?? { average: null, count: 0 } },
-    openingHours: toWeekResponse(openingHours ?? []),
+    hours: toWeekResponse(chair.hours),
     isMine: ownedBySearcher,
     publishedAt: listing.publishedAt?.toISOString() ?? null,
   };
@@ -198,10 +212,9 @@ export function toChairResponse(chair: ChairRecord, location: LocationSummary): 
     conditions: listing.conditions,
     exclusions: listing.exclusions,
     facilities: listing.facilities,
-    rates: rates.map(({ unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom }) => ({
-      unit, priceMinor, currency, minimumUnits, taxIncluded, effectiveFrom: effectiveFrom.toISOString(),
-    })),
-    missingToPublish: listing.missingToPublish(location.reviewState === "APPROVED", rates.length),
+    rates: rates.map(toRateResponse),
+    hours: toWeekResponse(chair.hours),
+    missingToPublish: listing.missingToPublish(location.reviewState === "APPROVED", rates, chair.hours),
     needsCheck: listing.needsCheck,
     submittedAt: iso(listing.submittedAt),
     reviewedAt: iso(listing.reviewedAt),

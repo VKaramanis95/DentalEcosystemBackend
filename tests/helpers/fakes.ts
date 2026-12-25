@@ -1,3 +1,4 @@
+import type { OpeningDay } from "@/modules/practices";
 import type { PersonSummary } from "@/modules/practices/contracts";
 import type { Page } from "@/platform/validation/pagination";
 import type { DbClient } from "@/platform/database/transaction";
@@ -253,7 +254,12 @@ export class InMemoryChairsRepository implements ChairsRepository {
   }
 
   private copy(chair: ChairRecord): ChairRecord {
-    return { ...chair, listing: ChairListing.fromPersistence(chair.listing.toSnapshot()), rateVersions: chair.rateVersions.map((rate) => ({ ...rate })) };
+    return {
+      ...chair,
+      listing: ChairListing.fromPersistence(chair.listing.toSnapshot()),
+      rateVersions: chair.rateVersions.map((rate) => ({ ...rate })),
+      hours: chair.hours.map((day) => ({ ...day, intervals: day.intervals.map((interval) => ({ ...interval })) })),
+    };
   }
   async listForLocation(locationId: string) {
     return [...this.chairs.values()].filter((chair) => chair.locationId === locationId).sort((a, b) => a.code.localeCompare(b.code)).map((chair) => this.copy(chair));
@@ -271,6 +277,7 @@ export class InMemoryChairsRepository implements ChairsRepository {
       id, locationId: input.locationId, code: input.code, type: "STATION", createdAt: input.now, updatedAt: input.now,
       listing: ChairListing.fromPersistence({ ...input.listing, id: `listing-${id}` }),
       rateVersions: input.rates.map((rate, index) => ({ ...rate, id: `rate-${this.next++}-${index}`, active: true, currency: "EUR", effectiveFrom: input.now })),
+      hours: [],
     };
     this.chairs.set(id, chair);
     return this.copy(chair);
@@ -285,6 +292,9 @@ export class InMemoryChairsRepository implements ChairsRepository {
   async addRateVersions(listingId: string, versions: (ChairRateInput & { active: boolean })[], _createdById: string, now: Date) {
     const chair = [...this.chairs.values()].find((candidate) => candidate.listing.id === listingId)!;
     for (const version of versions) chair.rateVersions.push({ ...version, id: `rate-${String(this.next++).padStart(6, "0")}`, currency: "EUR", effectiveFrom: now });
+  }
+  async replaceHours(chairId: string, days: OpeningDay[]) {
+    this.chairs.get(chairId)!.hours = days.map((day) => ({ ...day, intervals: day.intervals.map((interval) => ({ ...interval })) }));
   }
   async delete(chairId: string) {
     this.chairs.delete(chairId);
@@ -422,7 +432,7 @@ export class InMemoryRentalsRepository implements RentalsRepository {
   }
   async findOverlapping(chairId: string, startsAt: Date, endsAt: Date, statuses: RentalStatus[]) {
     return [...this.rentals.values()]
-      .filter((rental) => rental.chairId === chairId && statuses.includes(rental.toSnapshot().status) && rental.overlaps({ startsAt, endsAt }))
+      .filter((rental) => rental.chairId === chairId && statuses.includes(rental.toSnapshot().status) && rental.overlaps({ startsAt, endsAt, workWeek: null }, "Europe/Athens"))
       .map((rental) => this.copy(rental));
   }
   async expireStale(now: Date) {
@@ -485,5 +495,21 @@ export class InMemoryReviewsRepository implements ReviewsRepository {
       if (stars.length) result.set(id, { average: Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10, count: stars.length });
     }
     return result;
+  }
+}
+
+/** Records notifications instead of storing them; staff are looked up in `staff` (role → user ids). */
+export class FakeNotifier {
+  sent: { userId: string; type: string; data: Record<string, unknown>; link: string }[] = [];
+  staff = new Map<string, string[]>();
+  async toUsers(userIds: readonly string[], event: { type: string; data?: Record<string, unknown>; link: string }) {
+    for (const userId of new Set(userIds)) this.sent.push({ userId, type: event.type, data: event.data ?? {}, link: event.link });
+  }
+  async toStaff(roles: readonly string[], event: { type: string; data?: Record<string, unknown>; link: string }, _db?: unknown, exceptUserId?: string) {
+    const ids = roles.flatMap((role) => this.staff.get(role) ?? []).filter((id) => id !== exceptUserId);
+    await this.toUsers(ids, event);
+  }
+  typesFor(userId: string) {
+    return this.sent.filter((item) => item.userId === userId).map((item) => item.type);
   }
 }

@@ -1,5 +1,13 @@
-import type { OpeningDay } from "@/modules/practices";
-import { assertVerifiedDentist, type LocationSummary, type getOwnedLocation, type isLocationOwner } from "@/modules/practices";
+import { rolesWithPermission } from "@/modules/identity";
+import { NOTIFICATION_LINKS, type Notifier } from "@/modules/notifications";
+import {
+  assertVerifiedDentist,
+  normalizeOpeningHours,
+  type LocationSummary,
+  type OpeningDay,
+  type getOwnedLocation,
+  type isLocationOwner,
+} from "@/modules/practices";
 import { ChairCodeTakenError, ChairLimitReachedError, ChairNotFoundError } from "../errors/chairs.errors";
 import { ChairInUseError } from "../errors/rentals.errors";
 import { ForbiddenError } from "@/platform/errors/app.errors";
@@ -34,9 +42,11 @@ export interface ChairsServiceDeps {
   hostRatings?: (userIds: string[]) => Promise<Map<string, { average: number | null; count: number }>>;
   /** Hosts blocked for cancelling too often: their chairs are hidden from Find a chair. */
   blockedHosts?: () => Promise<Set<string>>;
-  /** Opening hours of the addresses, shown with published chairs. */
-  openingHoursFor?: (locationIds: string[]) => Promise<Map<string, OpeningDay[]>>;
   now?: () => Date;
+  /** Notifications: staff about listings to check, owners about a take-down or reactivation. */
+  notify?: Notifier;
+  /** Active owners of an address (who hear about their chairs). */
+  locationOwnerIds?: (locationId: string, db?: DbClient) => Promise<string[]>;
 }
 
 export interface ChairSearch extends PageRequest {
@@ -109,13 +119,8 @@ export class ChairsService {
     const { skip, take } = toSkipTake(query);
     const page = matching.slice(skip, skip + take);
     const ratings = (await this.deps.hostRatings?.(page.map((item) => item.hostId).filter((id): id is string => Boolean(id)))) ?? new Map();
-    const hours = (await this.deps.openingHoursFor?.([...new Set(page.map((item) => item.chair.locationId))])) ?? new Map<string, OpeningDay[]>();
     return {
-      items: page.map((item) => ({
-        ...item,
-        hostRating: (item.hostId && ratings.get(item.hostId)) || { average: null, count: 0 },
-        openingHours: hours.get(item.chair.locationId) ?? [],
-      })),
+      items: page.map((item) => ({ ...item, hostRating: (item.hostId && ratings.get(item.hostId)) || { average: null, count: 0 } })),
       meta: buildPageMeta(query, matching.length),
     };
   }
@@ -126,8 +131,7 @@ export class ChairsService {
     if (!chair) throw new ChairNotFoundError();
     if (chair.hostId && !chair.ownedBySearcher && (await this.deps.blockedHosts?.())?.has(chair.hostId)) throw new ChairNotFoundError();
     const ratings = chair.hostId ? await this.deps.hostRatings?.([chair.hostId]) : undefined;
-    const hours = await this.deps.openingHoursFor?.([chair.chair.locationId]);
-    return { ...chair, hostRating: (chair.hostId && ratings?.get(chair.hostId)) || { average: null, count: 0 }, openingHours: hours?.get(chair.chair.locationId) ?? [] };
+    return { ...chair, hostRating: (chair.hostId && ratings?.get(chair.hostId)) || { average: null, count: 0 } };
   }
 
   /** The address, if the user is a verified dentist who owns its clinic. */
@@ -197,10 +201,31 @@ export class ChairsService {
   async publish(user: User, chairId: string, meta: Partial<RequestMeta> = {}): Promise<OwnedChair> {
     return this.deps.runInTransaction(async (tx) => {
       const { chair, location } = await this.ownedChair(user, chairId, tx);
-      chair.listing.publish(this.now(), location.reviewState === "APPROVED", currentRates(chair.rateVersions).length);
+      chair.listing.publish(this.now(), location.reviewState === "APPROVED", currentRates(chair.rateVersions), chair.hours);
       await this.deps.chairs.saveListing(chair.listing, tx);
       await this.audit(AUDIT_ACTIONS.chairPublished, user.id, chair.id, meta, {}, tx);
+      await this.deps.notify?.toStaff(
+        rolesWithPermission("verification.review"),
+        { type: "ADMIN_CHAIR_PUBLISHED", data: { code: chair.code, municipality: location.municipality }, link: NOTIFICATION_LINKS.adminVerification },
+        tx,
+        user.id,
+      );
       return { chair, location };
+    });
+  }
+
+  /**
+   * Sets when the chair can be rented: the whole week, per weekday up to 2 intervals (400 OPENING_HOURS_INVALID).
+   * By the hour the renter picks hours inside them; by the day or month they are worked in full. Accepted rentals keep
+   * their times. Independent of the address's patient hours.
+   */
+  async setHours(user: User, chairId: string, days: OpeningDay[], meta: Partial<RequestMeta> = {}): Promise<OwnedChair> {
+    const week = normalizeOpeningHours(days);
+    return this.deps.runInTransaction(async (tx) => {
+      const { chair, location } = await this.ownedChair(user, chairId, tx);
+      await this.deps.chairs.replaceHours(chair.id, week, tx);
+      await this.audit(AUDIT_ACTIONS.chairHoursUpdated, user.id, chair.id, meta, { openDays: week.length }, tx);
+      return { chair: (await this.deps.chairs.findById(chair.id, tx))!, location };
     });
   }
 
@@ -240,9 +265,19 @@ export class ChairsService {
       const chair = await this.deps.chairs.findById(chairId, tx);
       if (!chair) throw new ChairNotFoundError();
       if (await this.deps.practices.isLocationOwner(actor.id, chair.locationId, tx)) throw new ForbiddenError("You cannot review chairs of your own clinic.");
+      const wasTakenDown = chair.listing.state === "REJECTED";
       chair.listing.review(decision, actor.id, this.now(), reason);
       await this.deps.chairs.saveListing(chair.listing, tx);
       await this.audit(AUDIT_ACTIONS.chairReviewed, actor.id, chair.id, meta, { decision }, tx);
+      // The owner hears about a take-down, and about a reactivation; a plain "checked" needs no message.
+      const reactivated = decision === "APPROVED" && wasTakenDown;
+      if ((decision === "REJECTED" || reactivated) && this.deps.notify) {
+        await this.deps.notify.toUsers(
+          (await this.deps.locationOwnerIds?.(chair.locationId, tx)) ?? [],
+          { type: decision === "REJECTED" ? "CHAIR_TAKEN_DOWN" : "CHAIR_REACTIVATED", data: { code: chair.code, reason: decision === "REJECTED" ? reason : null }, link: NOTIFICATION_LINKS.myClinics },
+          tx,
+        );
+      }
       return chair;
     });
   }

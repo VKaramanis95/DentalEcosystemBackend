@@ -56,3 +56,21 @@ Not yet: payments and the Flexible fee, cancelling an accepted rental, calendars
 - `GET /api/v1/rentals/standing` shows the count and any block for each side; `POST /api/v1/rentals/{id}/cancel` returns it in `meta.standing`.
 - Audit: `rentals.cancelled`, `rentals.blocked`.
 - Payments and refunds are not part of this yet.
+
+## Hours: each chair has its own (23 Dec 2026)
+
+- The address's opening hours (`/locations/{id}/hours`) are only what the dentist offers his own patients, with the services.
+- **Each chair has its own hours** (`PUT /api/v1/chairs/{id}/hours`), set in the chair form: weekly, up to 2 intervals a day, independent of the patient hours. A chair is published only once it has them (`missingToPublish` HOURS). Migration `20261223170000_chair_hours_per_chair` gave every existing chair the rental hours its address had, and removed the second schedule from addresses.
+- **By the hour** the renter picks the hours inside the chair's hours (otherwise 400 `RENTAL_PERIOD`, reason OUTSIDE_HOURS).
+- **By the day or month** the renter works the chair's hours on each day they are set. A day rental is charged per such day; no such day in the period: reason NO_WORKING_DAYS.
+- The chair's week at the request is frozen on day and month rentals (`workWeek`); the 48-hour cancellation counts from the first day's opening time. Overlaps compare actual working times.
+
+## Platform commission (25 Dec 2026)
+
+- One percentage for everyone, taken from the **owner's side**: the renter pays `totalMinor`, the owner receives `totalMinor − commissionMinor`.
+- Set by a finance admin (`finance.manage`, super admin): `PUT /api/v1/commission { percent, note? }`, 0–50% with at most two decimals. Every change is a new row in `platform_commissions` (`GET /api/v1/commission/history`) and an audit entry `platform.commission_updated` with `{ from, to }` in basis points. With no row, the commission is 0.
+- `GET /api/v1/commission` (any signed-in user) returns the rate now, so the chair form can show the owner what he will receive.
+- Each rental freezes the rate of its request (`chair_rentals.commissionBasisPoints`, `commissionMinor`, rounded to whole cents); a later change applies to new requests only.
+- In the rental response, `commission { percent, amountMinor, ownerNetMinor }` is filled for the owner and null for the renter.
+- No payments yet: the commission is calculated and shown; collecting it comes with payments.
+

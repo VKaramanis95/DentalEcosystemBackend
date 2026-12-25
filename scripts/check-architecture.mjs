@@ -3,8 +3,9 @@ import path from "node:path";
 import fs from "node:fs";
 
 const allowed = new Map([
-  ["identity", []], ["profiles", ["identity"]], ["verification", ["identity"]],
-  ["practices", ["identity"]], ["rent-a-chair", ["identity", "practices"]],
+  ["notifications", []], ["identity", ["notifications"]], ["profiles", ["identity"]],
+  ["verification", ["identity", "notifications"]], ["practices", ["identity", "notifications"]],
+  ["rent-a-chair", ["identity", "practices", "notifications"]],
 ]);
 const options = ts.parseJsonConfigFileContent(
   ts.readConfigFile("tsconfig.json", ts.sys.readFile).config, ts.sys, process.cwd(),

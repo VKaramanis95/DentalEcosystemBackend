@@ -5,6 +5,7 @@ assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
 const { prisma } = await import("@/platform/database/db");
+const { giveHours } = await import("../helpers/practices");
 const { usersService } = await import("@/modules/identity");
 const { practicesService } = await import("../helpers/practices");
 const { chairsService } = await import("@/modules/rent-a-chair");
@@ -62,6 +63,7 @@ describe("chairs flow", () => {
     await expect(chairsService.publish(await load(ownerId), chair.id)).rejects.toMatchObject({ code: "CHAIR_NOT_READY" });
 
     await practicesService.reviewLocation(await load(adminId), location.id, "APPROVED", null);
+    await giveHours(await load(ownerId), location.id, chair.id);
     expect((await chairsService.publish(await load(ownerId), chair.id)).chair.listing.state).toBe("PUBLISHED");
     const queue = await chairsService.listForReview(await load(adminId), { page: 1, limit: 100, toCheck: true });
     expect(queue.items.map((item) => item.chair.id)).toContain(chair.id);

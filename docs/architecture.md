@@ -36,6 +36,7 @@ Each business entry point exports its HTTP controllers and the schemas and const
 | [Profiles](modules/profiles/dentist-profiles.md) | dentistProfilesService reads and saves dentist profiles using the authenticated identity. |
 | [Practices](modules/practices/practices.md) | Organizations, membership, locations, premises approval and practice requests. getOwnedLocation, isLocationOwner, getLocationSummary and assertVerifiedDentist provide access checks and plain data. LocationSummary and PremisesReviewState describe read contracts. The Location class stays private. |
 | [Rent a chair](modules/rent-a-chair/chairs.md) | chairsService handles resources, listings, facilities, price versions, publication, staff review and search. Ownership checks use the practices API. |
+| [Notifications](modules/notifications/notifications.md) | The bell for dentists and staff (no dependencies; other modules call its Notifier inside their transaction) and an email outbox for later. |
 
 Platform exposes shared files for database access, transactions, audit actions and recording, environment, validation, pagination, errors, request metadata, mail, logging, CORS and HTTP handling. Authentication middleware belongs to identity. Keep rules for one record on the model and workflows in services. Avoid speculative modules and events.
 

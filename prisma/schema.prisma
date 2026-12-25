@@ -79,6 +79,7 @@ model User {
   sessions           Session[]
   accounts           Account[]
   auditLogs          AuditLog[]
+  notifications      Notification[]
   staffRoles         PlatformRoleAssignment[] @relation("StaffRoleUser")
   staffRolesAssigned PlatformRoleAssignment[] @relation("StaffRoleAssignedBy")
   licences           ProfessionalLicence[]    @relation("LicenceOwner")
@@ -369,6 +370,8 @@ model ChairResource {
   type       ChairType     @default(STATION)
   listing    ChairListing?
   rentals    ChairRental[]
+  /// When the chair can be rented (23 Dec 2026): set by the owner per chair; every rental falls inside it.
+  hours      ChairHours[]
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
@@ -552,11 +555,18 @@ model ChairRental {
   unit           ChairRateUnit
   startsAt       DateTime
   endsAt         DateTime
-  /// Hours, days or calendar months.
+  /// Hours, working days or calendar months.
   quantity       Int
+  /// DAY and CALENDAR_MONTH: the clinic's weekly opening hours at the request, worked on each open day
+  /// ([{ weekday, intervals: [{ opensAt, closesAt }] }], minutes in local time). Null for hourly rentals and older rows.
+  workWeek       Json?
   rateVersionId  String?
   unitPriceMinor Int
   totalMinor     Int
+  /// The platform's commission at the request, frozen (25 Dec 2026): basis points (1000 = 10%) and the amount,
+  /// taken from the owner's side; the renter pays totalMinor, the owner receives totalMinor − commissionMinor.
+  commissionBasisPoints Int      @default(0)
+  commissionMinor       Int      @default(0)
   currency       String            @default("EUR")
   taxIncluded    Boolean           @default(true)
   message        String            @default("")
@@ -661,4 +671,58 @@ model LocationService {
   @@index([locationId, position])
   @@index([code])
   @@map("location_services")
+}
+
+/// A chair's weekly hours for rent (23 Dec 2026): up to 2 intervals a day, minutes from midnight local time.
+/// By the hour the renter picks hours inside them; by the day or month they are worked in full.
+/// Independent of the address's opening hours, which are the hours for the dentist's own patients.
+model ChairHours {
+  id         String        @id @default(uuid())
+  resourceId String
+  resource   ChairResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  /// ISO weekday: 1 = Monday … 7 = Sunday.
+  weekday    Int
+  slot       Int
+  opensAt    Int
+  closesAt   Int
+
+  @@unique([resourceId, weekday, slot])
+  @@map("chair_hours")
+}
+
+/// The platform's commission on chair rentals (25 Dec 2026): one rate for everyone, set by finance admins.
+/// Each change is a new row (history); the newest one in effect applies to new rental requests.
+model PlatformCommission {
+  id            String   @id @default(uuid())
+  /// Basis points: 1000 = 10%, 0 to 5000 (50%).
+  basisPoints   Int
+  effectiveFrom DateTime @default(now())
+  /// Who set it (kept as an id: the audit log has the full record).
+  setById       String?
+  note          String   @default("")
+  createdAt     DateTime @default(now())
+
+  @@index([effectiveFrom])
+  @@map("platform_commissions")
+}
+
+/// A notification for one person (25 Dec 2026): shown in the bell; `type` and `data` give the text (translated on the
+/// website), `link` the page to open. Staff notifications are one row per staff member with the needed permission.
+/// Email is an outbox: `emailWanted` rows are sent later by `npm run notifications:send-emails` once a provider exists.
+model Notification {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String
+  data        Json      @default("{}")
+  link        String    @default("")
+  readAt      DateTime?
+  emailWanted Boolean   @default(false)
+  emailedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([emailWanted, emailedAt])
+  @@map("notifications")
 }

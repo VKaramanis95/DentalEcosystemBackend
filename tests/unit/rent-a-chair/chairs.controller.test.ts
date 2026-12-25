@@ -25,6 +25,7 @@ const chair: ChairRecord = {
   id: ID, locationId: ID, code: "Chair 1", type: "STATION", createdAt: NOW, updatedAt: NOW,
   listing: ChairListing.fromPersistence({ ...ChairListing.draft({ description: "Bright surgery with full suction.", conditions: "", exclusions: "", facilities: [] }), id: "l1" }),
   rateVersions: [{ id: "r1", unit: "DAY", priceMinor: 8000, active: true, currency: "EUR", minimumUnits: 1, taxIncluded: true, effectiveFrom: NOW }],
+  hours: [],
 };
 
 function signInAs(user = buildUser({ accountType: "DENTIST", verificationStatus: "VERIFIED" })) {
@@ -47,7 +48,7 @@ describe("chairs.controller", () => {
     expect(service.create).toHaveBeenCalledWith(user, ID, expect.objectContaining({ code: "Chair 1" }), expect.anything());
     expect(result.status).toBe(201);
     expect(result.body).toMatchObject({
-      data: { id: ID, state: "DRAFT", isPublic: false, rates: [{ unit: "DAY", priceMinor: 8000, currency: "EUR" }], missingToPublish: ["APPROVED_ADDRESS"], needsCheck: false },
+      data: { id: ID, state: "DRAFT", isPublic: false, rates: [{ unit: "DAY", priceMinor: 8000, currency: "EUR" }], hours: [], missingToPublish: ["APPROVED_ADDRESS", "HOURS"], needsCheck: false },
     });
   });
 

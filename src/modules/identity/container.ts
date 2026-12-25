@@ -1,3 +1,4 @@
+import { notificationsService } from "@/modules/notifications";
 import { auditService } from "@/platform/audit/container";
 import { env } from "@/platform/config/env";
 import { runInTransaction } from "@/platform/database/transaction";
@@ -30,6 +31,7 @@ export const usernamesService = new UsernamesService({
   usernames: new PrismaUsernamesRepository(),
   audit: auditService,
   runInTransaction,
+  notify: notificationsService,
 });
 
 export const setProfessionalVerification = usersService.setProfessionalVerification.bind(usersService);

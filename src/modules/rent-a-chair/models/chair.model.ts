@@ -1,3 +1,4 @@
+import type { OpeningDay } from "@/modules/practices";
 import {
   ChairContactDetailsError,
   ChairDeactivatedError,
@@ -25,6 +26,10 @@ import {
  *   or the owner publishes them.
  * Phone numbers, emails, links and messenger names are refused in the texts (contact stays in the platform).
  * Price changes add versions (a later accepted rental keeps its own snapshot).
+ *
+ * Hours (22 Dec 2026): day and month rentals follow the address's rental hours, so a chair with a day or month price
+ * is published only once the address has them. Hourly rentals fall inside the chair's own hours (set by the owner,
+ * inside the rental hours), so a chair with an hourly price is published only once it has them.
  */
 
 export const CHAIR_LISTING_STATES = ["DRAFT", "PENDING_REVIEW", "PUBLISHED", "REJECTED", "UNPUBLISHED"] as const;
@@ -196,11 +201,17 @@ export function rateChanges(current: readonly ChairRateVersion[], next: readonly
     wanted.add(rate.unit);
     const existing = byUnit.get(rate.unit);
     const same =
-      existing && existing.priceMinor === rate.priceMinor && existing.minimumUnits === rate.minimumUnits && existing.taxIncluded === rate.taxIncluded;
+      existing &&
+      existing.priceMinor === rate.priceMinor &&
+      existing.minimumUnits === rate.minimumUnits &&
+      existing.taxIncluded === rate.taxIncluded;
     if (!same) changes.push({ ...rate, active: true });
   }
   for (const version of current) {
-    if (!wanted.has(version.unit)) changes.push({ unit: version.unit, priceMinor: version.priceMinor, minimumUnits: version.minimumUnits, taxIncluded: version.taxIncluded, active: false });
+    if (!wanted.has(version.unit)) {
+      const { unit, priceMinor, minimumUnits, taxIncluded } = version;
+      changes.push({ unit, priceMinor, minimumUnits, taxIncluded, active: false });
+    }
   }
   return changes;
 }
@@ -262,21 +273,25 @@ export class ChairListing {
     return this.props.state === "PENDING_REVIEW" || (this.props.state === "PUBLISHED" && this.props.reviewedAt === null);
   }
 
-  /** What is missing before the listing can be published. */
-  missingToPublish(addressApproved: boolean, activeRates: number): string[] {
+  /**
+   * What is missing before the listing can be published: an approved address, a price, the chair's hours (when it can
+   * be rented: HOURS), a description and the extra prices.
+   */
+  missingToPublish(addressApproved: boolean, rates: readonly ChairRateInput[], hours: readonly OpeningDay[]): string[] {
     const missing: string[] = [];
     if (!addressApproved) missing.push("APPROVED_ADDRESS");
-    if (activeRates === 0) missing.push("PRICE");
+    if (rates.length === 0) missing.push("PRICE");
+    if (hours.length === 0) missing.push("HOURS");
     if (this.props.description.length < MIN_DESCRIPTION_LENGTH) missing.push("DESCRIPTION");
     if (this.props.facilities.some((facility) => facility.availability === "EXTRA" && facility.extraPriceMinor === null)) missing.push("EXTRA_PRICE");
     return missing;
   }
 
   /** Publishes a draft, unpublished (or old pending) listing at once; staff check it afterwards. Not after a staff deactivation. */
-  publish(now: Date, addressApproved: boolean, activeRates: number): void {
+  publish(now: Date, addressApproved: boolean, rates: readonly ChairRateInput[], hours: readonly OpeningDay[]): void {
     if (this.props.state === "REJECTED") throw new ChairDeactivatedError();
     if (this.props.state === "PUBLISHED") throw new ChairListingStateError(this.props.state, "published again");
-    const missing = this.missingToPublish(addressApproved, activeRates);
+    const missing = this.missingToPublish(addressApproved, rates, hours);
     if (missing.length) throw new ChairNotReadyError(missing);
     assertNoContactDetails(this.props);
     Object.assign(this.props, { state: "PUBLISHED", submittedAt: now, publishedAt: now, reviewedAt: null, reviewedById: null, rejectionReason: null });

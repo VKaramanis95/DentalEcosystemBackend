@@ -3,19 +3,27 @@ import { runInTransaction } from "@/platform/database/transaction";
 import { PrismaChairsRepository } from "./repositories/chairs.repository";
 import { PrismaRentalsRepository } from "./repositories/rentals.repository";
 import { PrismaReviewsRepository } from "./repositories/reviews.repository";
-import { getLocationSummary, getOpeningHoursFor, getOwnedLocation, isLocationOwner, registerLocationUsageCheck } from "@/modules/practices";
+import { PrismaCommissionRepository } from "./repositories/commission.repository";
+import { CommissionService } from "./services/commission.service";
+import { getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationUsageCheck } from "@/modules/practices";
+import { notificationsService } from "@/modules/notifications";
 import { ChairsService } from "./services/chairs.service";
 import { RentalsService } from "./services/rentals.service";
 
 const chairs = new PrismaChairsRepository();
 
+export const commissionService = new CommissionService({ commission: new PrismaCommissionRepository(), audit: auditService, runInTransaction });
+
 export const rentalsService = new RentalsService({
   rentals: new PrismaRentalsRepository(),
   reviews: new PrismaReviewsRepository(),
   chairs,
-  practices: { getLocationSummary, isLocationOwner, openingHoursFor: getOpeningHoursFor },
+  practices: { getLocationSummary, isLocationOwner },
   audit: auditService,
   runInTransaction,
+  commissionBasisPoints: (db) => commissionService.currentBasisPoints(db),
+  notify: notificationsService,
+  locationOwnerIds: getLocationOwnerIds,
 });
 
 export const chairsService = new ChairsService({
@@ -26,8 +34,10 @@ export const chairsService = new ChairsService({
   hasActiveRentals: (chairId, db) => rentalsService.hasActiveForChair(chairId, db),
   hostRatings: (userIds) => rentalsService.hostRatings(userIds),
   blockedHosts: () => rentalsService.blockedHosts(),
-  openingHoursFor: (ids) => getOpeningHoursFor(ids),
+  notify: notificationsService,
+  locationOwnerIds: getLocationOwnerIds,
 });
 
 // Waiting or current rentals at an address block deactivating or deleting it (practices asks; rent-a-chair answers).
 registerLocationUsageCheck(async (locationId, db) => ((await rentalsService.hasActiveAtLocation(locationId, db)) ? ["CHAIR_RENTALS"] : []));
+

@@ -35,3 +35,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<PlatformRole, readonly Permission
 export function permissionsFor(roles: readonly PlatformRole[]): Permission[] {
   return [...new Set(roles.flatMap((role) => ROLE_PERMISSIONS[role]))];
 }
+
+/** The staff roles that hold a permission (who gets staff notifications about it). */
+export function rolesWithPermission(permission: Permission): PlatformRole[] {
+  return (Object.keys(ROLE_PERMISSIONS) as PlatformRole[]).filter((role) => ROLE_PERMISSIONS[role].includes(permission));
+}

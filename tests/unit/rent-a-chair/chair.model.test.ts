@@ -8,6 +8,9 @@ const listing = (state: ChairListing["state"] = "DRAFT") => ChairListing.fromPer
 const version = (unit: ChairRateVersion["unit"], priceMinor: number, at: Date, active = true, id = `${unit}-${at.getTime()}`): ChairRateVersion => ({
   id, unit, priceMinor, active, currency: "EUR", minimumUnits: 1, taxIncluded: true, effectiveFrom: at,
 });
+/** A day price, and clinic hours on Monday (day and month rentals follow them). */
+const RATES = [version("DAY", 8000, NOW)];
+const WEEK = [{ weekday: 1, intervals: [{ opensAt: 480, closesAt: 1200 }] }];
 
 describe("chair content", () => {
   it("tidies text, keeps one facility per code in a fixed order and drops prices on included facilities", () => {
@@ -77,23 +80,28 @@ describe("ChairListing", () => {
 
   it("is published at once with an approved address, a price and a description, and then needs a staff check", () => {
     const empty = ChairListing.fromPersistence({ ...ChairListing.draft(content), id: "l2", description: "short" });
-    expect(empty.missingToPublish(false, 0)).toEqual(["APPROVED_ADDRESS", "PRICE", "DESCRIPTION"]);
-    expect(() => empty.publish(NOW, false, 0)).toThrow(expect.objectContaining({ code: "CHAIR_NOT_READY", details: { missing: ["APPROVED_ADDRESS", "PRICE", "DESCRIPTION"] } }));
+    expect(empty.missingToPublish(false, [], WEEK)).toEqual(["APPROVED_ADDRESS", "PRICE", "DESCRIPTION"]);
+    expect(() => empty.publish(NOW, false, [], WEEK)).toThrow(expect.objectContaining({ code: "CHAIR_NOT_READY", details: { missing: ["APPROVED_ADDRESS", "PRICE", "DESCRIPTION"] } }));
+    // Every way to rent needs the chair's hours (when it can be rented).
+    expect(listing().missingToPublish(true, RATES, [])).toEqual(["HOURS"]);
+    const hourly = [version("HOUR", 2500, NOW)];
+    expect(listing().missingToPublish(true, hourly, [])).toEqual(["HOURS"]);
+    expect(listing().missingToPublish(true, hourly, WEEK)).toEqual([]);
     const ready = listing();
-    ready.publish(NOW, true, 1);
+    ready.publish(NOW, true, RATES, WEEK);
     expect(ready.toSnapshot()).toMatchObject({ state: "PUBLISHED", publishedAt: NOW, submittedAt: NOW, reviewedAt: null });
     expect(ready.needsCheck).toBe(true);
-    expect(() => ready.publish(NOW, true, 1)).toThrow(expect.objectContaining({ code: "CHAIR_LISTING_STATE" }));
+    expect(() => ready.publish(NOW, true, RATES, WEEK)).toThrow(expect.objectContaining({ code: "CHAIR_LISTING_STATE" }));
   });
 
   it("refuses to publish an older text that holds contact details", () => {
     const old = ChairListing.fromPersistence({ ...ChairListing.draft(content), id: "l3", exclusions: "viber 6945123456" });
-    expect(() => old.publish(NOW, true, 1)).toThrow(expect.objectContaining({ code: "CHAIR_CONTACT_DETAILS" }));
+    expect(() => old.publish(NOW, true, RATES, WEEK)).toThrow(expect.objectContaining({ code: "CHAIR_CONTACT_DETAILS" }));
   });
 
   it("is checked by staff afterwards, or deactivated with a reason that only staff can lift", () => {
     const checked = listing();
-    checked.publish(NOW, true, 1);
+    checked.publish(NOW, true, RATES, WEEK);
     checked.review("APPROVED", "admin", LATER);
     expect(checked.toSnapshot()).toMatchObject({ state: "PUBLISHED", reviewedById: "admin", reviewedAt: LATER, publishedAt: NOW });
     expect(checked.needsCheck).toBe(false);
@@ -102,7 +110,7 @@ describe("ChairListing", () => {
     expect(() => takenDown.review("REJECTED", "admin", NOW, "  ")).toThrow(expect.objectContaining({ code: "REJECTION_REASON_REQUIRED" }));
     takenDown.review("REJECTED", "admin", NOW, " Remove the brand names ");
     expect(takenDown.toSnapshot()).toMatchObject({ state: "REJECTED", rejectionReason: "Remove the brand names" });
-    expect(() => takenDown.publish(LATER, true, 1)).toThrow(expect.objectContaining({ code: "CHAIR_DEACTIVATED" }));
+    expect(() => takenDown.publish(LATER, true, RATES, WEEK)).toThrow(expect.objectContaining({ code: "CHAIR_DEACTIVATED" }));
     expect(takenDown.edit({ ...content, conditions: "Weekdays only" }, LATER)).toBe(false);
     expect(() => takenDown.review("REJECTED", "admin", LATER, "again")).toThrow(expect.objectContaining({ code: "CHAIR_LISTING_STATE" }));
     takenDown.review("APPROVED", "admin", LATER);
@@ -136,7 +144,7 @@ describe("ChairListing", () => {
     const published = listing("PUBLISHED");
     published.unpublish();
     expect(published.state).toBe("UNPUBLISHED");
-    published.publish(LATER, true, 1);
+    published.publish(LATER, true, RATES, WEEK);
     expect(published.state).toBe("PUBLISHED");
     expect(() => listing("DRAFT").unpublish()).toThrow(expect.objectContaining({ code: "CHAIR_LISTING_STATE" }));
   });

@@ -19,6 +19,17 @@ const chairInput: ChairInput & { rates: ChairRateInput[] } = {
   rates: [{ unit: "DAY" as const, priceMinor: 8000, minimumUnits: 1, taxIncluded: true }],
 };
 
+/** New chairs in these tests are offered every weekday 08:00–20:00, so they can be published. */
+const WEEK = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, intervals: [{ opensAt: 480, closesAt: 1200 }] }));
+function withHours(repository: InMemoryChairsRepository): void {
+  const create = repository.create.bind(repository);
+  repository.create = async (input) => {
+    const chair = await create(input);
+    await repository.replaceHours(chair.id, WEEK);
+    return (await repository.findById(chair.id))!;
+  };
+}
+
 describe("ChairsService", () => {
   let practices: InMemoryPracticesRepository;
   let chairs: InMemoryChairsRepository;
@@ -42,6 +53,7 @@ describe("ChairsService", () => {
     const tx = fakeTransactionRunner();
     practicesService = new PracticesService({ practices, audit, runInTransaction: tx.run, now: () => NOW });
     service = new ChairsService({ chairs, practices: practicesService, audit, runInTransaction: tx.run, now: () => NOW });
+    withHours(chairs);
   });
 
   it("lets only a verified dentist who owns the clinic manage its chairs", async () => {
@@ -156,6 +168,7 @@ describe("ChairsService – Find a chair", () => {
     const audit = new FakeAudit();
     practicesService = new PracticesService({ practices, audit, runInTransaction: tx.run, now: () => NOW });
     service = new ChairsService({ chairs, practices: practicesService, audit, runInTransaction: tx.run, now: () => NOW });
+    withHours(chairs);
   });
 
   it("is only for verified dentists", async () => {

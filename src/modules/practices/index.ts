@@ -1,4 +1,4 @@
-export { getOpeningHoursFor, getOwnedLocation, getLocationSummary, isLocationOwner, registerLocationUsageCheck } from "./container";
+export { getOwnedLocation, getLocationSummary, getLocationOwnerIds, isLocationOwner, registerLocationUsageCheck } from "./container";
 export { assertVerifiedDentist } from "./services/practices.service";
 export type { LocationUsageCheck } from "./services/practices.service";
 export type { LocationBlocker } from "./errors/practices.errors";
@@ -9,6 +9,6 @@ export { addLocation, createClinic, deactivateClinic, deactivateLocation, delete
 export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, ReviewLocationRequest } from "./dtos/practices.dto";
 export { PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "./models/practice.model";
 export { getLocationServices, getOpeningHours, getServiceCatalog, setLocationServices, setOpeningHours } from "./controllers/location-details.controller";
-export { LocationServiceResponse, LocationServicesRequest, OpeningHoursRequest, OpeningHoursResponse, ServiceCatalogResponse, WeekResponse, toWeekResponse } from "./dtos/location-details.dto";
-export { SERVICE_CODES, WEEKDAYS, insideHours, isoWeekday } from "./models/location-details.model";
+export { LocationServiceResponse, LocationServicesRequest, OpeningHoursRequest, OpeningHoursResponse, ServiceCatalogResponse, WeekResponse, OpeningHoursRequest as WeekRequest, toOpeningDays, toWeekResponse } from "./dtos/location-details.dto";
+export { SERVICE_CODES, WEEKDAYS, assertInsideOpeningHours, clipToOpeningHours, formatClock, insideHours, isoWeekday, normalizeOpeningHours, parseClock, sameWeek } from "./models/location-details.model";
 export type { OpeningDay } from "./models/location-details.model";

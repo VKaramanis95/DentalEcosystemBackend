@@ -8,7 +8,7 @@ export class RentalNotFoundError extends NotFoundError {
 
 /** The chosen period is not valid (400 RENTAL_PERIOD, details.reason). */
 export class RentalPeriodError extends AppError {
-  constructor(reason: "END_BEFORE_START" | "TOO_LONG" | "IN_THE_PAST" | "TOO_FAR_AHEAD" | "UNIT_NOT_OFFERED" | "OUTSIDE_HOURS") {
+  constructor(reason: "END_BEFORE_START" | "TOO_LONG" | "IN_THE_PAST" | "TOO_FAR_AHEAD" | "UNIT_NOT_OFFERED" | "OUTSIDE_HOURS" | "NO_WORKING_DAYS") {
     super("RENTAL_PERIOD", "The chosen rental period is not possible.", 400, { reason });
   }
 }

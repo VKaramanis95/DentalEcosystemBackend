@@ -1,0 +1,37 @@
+# Notifications (25 Dec 2026)
+
+The bell for dentists and staff, with an email outbox ready for later.
+
+## How it works
+
+- `notifications` is a module with **no dependencies**; identity, verification, practices and rent-a-chair call it through the `Notifier` interface (`toUsers`, `toStaff`). Each call runs inside the caller's transaction, so a notification exists exactly when the change it describes does.
+- One row per recipient in `notifications`: `type`, `data` (values for the text, never the other side's contact details), `link` (website path without the language), `readAt`.
+- The website turns `type` + `data` into text in the reader's language (`locales/*.json` → `notifications.types.*`).
+- Staff notifications go to every active staff member whose role holds the needed permission (`rolesWithPermission("verification.review")`), except the person who caused the event.
+
+## Events
+
+| Type | Who | When |
+|---|---|---|
+| LICENCE_APPROVED / LICENCE_REJECTED | the professional | licence reviewed |
+| USERNAME_APPROVED / USERNAME_REJECTED | the user | username reviewed |
+| LOCATION_APPROVED / LOCATION_REJECTED | the clinic's owners | address reviewed |
+| CHAIR_TAKEN_DOWN / CHAIR_REACTIVATED | the clinic's owners | listing deactivated or reactivated by staff |
+| RENTAL_REQUESTED, RENTAL_WITHDRAWN | owners | a dentist asks for, or withdraws a request for, a chair |
+| RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED | the renter | the owner decides; overlapping requests declined automatically |
+| RENTAL_CANCELLED | the other side | an accepted rental is cancelled (`data.by` HOST or RENTER) |
+| RENTAL_REVIEWED | the other side | a rating was left (the stars stay hidden until the reader rates too) |
+| RENTAL_BLOCKED | the person cancelling | the 3rd cancellation in 90 days |
+| ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED | staff with `verification.review` | something waits for a check |
+
+## API (signed in, own notifications only)
+
+- `GET /api/v1/notifications?unread=true&page=&limit=` – newest first, `meta.unread`.
+- `GET /api/v1/notifications/unread-count`
+- `POST /api/v1/notifications/{id}/read` (404 for someone else's) and `POST /api/v1/notifications/read-all`.
+
+## Email (infrastructure only, for later)
+
+- Important types (`NOTIFICATION_TYPES[type].email`) are stored with `emailWanted = true`: an outbox.
+- `npm run notifications:send-emails` sends the waiting ones through the mailer and sets `emailedAt`; it does nothing while `NOTIFICATION_EMAILS=false` (default).
+- To switch on: choose an email provider (MAIL_DRIVER), approve the wording in `src/modules/notifications/email/render.ts` (Greek placeholder now) and store each user's language, set `WEBSITE_URL` and `NOTIFICATION_EMAILS=true`, and run the command every few minutes (scheduled task).

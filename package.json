@@ -22,7 +22,8 @@
     "db:migrate:test": "node scripts/migrate-test-db.mjs",
     "admin:create": "tsx --tsconfig tsconfig.json scripts/create-super-admin.ts",
     "check:architecture": "node scripts/check-architecture.mjs",
-    "check:openapi": "node scripts/compare-openapi.mjs"
+    "check:openapi": "node scripts/compare-openapi.mjs",
+    "notifications:send-emails": "tsx --tsconfig tsconfig.json scripts/send-notification-emails.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

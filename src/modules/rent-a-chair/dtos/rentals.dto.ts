@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { paginationQuery } from "@/platform/validation/pagination";
+import { WeekResponse, toWeekResponse } from "@/modules/practices";
 import { CHAIR_RATE_UNITS } from "../models/chair.model";
 import { MAX_DECLINE_REASON, MAX_RENTAL_MESSAGE, MAX_RENTAL_MONTHS, RENTAL_SIDES, RENTAL_STATUSES, cancelDeadline } from "../models/rental.model";
 import type { RentalParty } from "../repositories/rentals.repository";
@@ -79,8 +80,13 @@ export const RentalResponse = z.object({
   endsAt: z.iso.datetime(),
   /** Hours, days or months. */
   quantity: z.number().int(),
+  /** Day and month rentals: the clinic's rental hours at the request, worked on each open day; null for hourly. */
+  workWeek: WeekResponse.nullable(),
   unitPriceMinor: z.number().int(),
+  /** What the renter pays. */
   totalMinor: z.number().int(),
+  /** The owner only: the platform's commission frozen at the request and what the owner receives; null for the renter. */
+  commission: z.object({ percent: z.number(), amountMinor: z.number().int(), ownerNetMinor: z.number().int() }).nullable(),
   currency: z.literal("EUR"),
   taxIncluded: z.boolean(),
   message: z.string(),
@@ -154,8 +160,12 @@ export function toRentalResponse(view: RentalDetails, viewerId: string, now: Dat
     startsAt: r.startsAt.toISOString(),
     endsAt: r.endsAt.toISOString(),
     quantity: r.quantity,
+    workWeek: r.workWeek?.length ? toWeekResponse(r.workWeek) : null,
     unitPriceMinor: r.unitPriceMinor,
     totalMinor: r.totalMinor,
+    commission: isRenter
+      ? null
+      : { percent: r.commissionBasisPoints / 100, amountMinor: r.commissionMinor, ownerNetMinor: r.totalMinor - r.commissionMinor },
     currency: "EUR",
     taxIncluded: r.taxIncluded,
     message: r.message,

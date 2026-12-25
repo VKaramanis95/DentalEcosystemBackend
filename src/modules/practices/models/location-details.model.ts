@@ -24,7 +24,7 @@ export interface OpeningDay {
   intervals: OpeningInterval[];
 }
 
-export type OpeningHoursProblem = "WEEKDAY" | "DUPLICATE_DAY" | "TOO_MANY_INTERVALS" | "TIME" | "STEP" | "ORDER" | "OVERLAP";
+export type OpeningHoursProblem = "WEEKDAY" | "DUPLICATE_DAY" | "TOO_MANY_INTERVALS" | "TIME" | "STEP" | "ORDER" | "OVERLAP" | "OUTSIDE_OPENING_HOURS" | "CLOSED_DAY";
 
 /** 400 OPENING_HOURS_INVALID, details.reason and details.weekday. */
 export class OpeningHoursError extends AppError {
@@ -74,6 +74,42 @@ const dayOf = (week: OpeningDay[], weekday: number): OpeningInterval[] => week.f
 export function insideHours(week: OpeningDay[], weekday: number, opensAt: number, closesAt: number): boolean {
   return dayOf(week, weekday).some((interval) => interval.opensAt <= opensAt && closesAt <= interval.closesAt);
 }
+
+/** A narrower week (e.g. a chair's) must lie inside the address's opening hours: each interval inside one opening interval. */
+export function assertInsideOpeningHours(week: OpeningDay[], openingHours: OpeningDay[]): void {
+  for (const day of week) {
+    if (!dayOf(openingHours, day.weekday).length) throw new OpeningHoursError("CLOSED_DAY", day.weekday);
+    for (const interval of day.intervals) {
+      if (!insideHours(openingHours, day.weekday, interval.opensAt, interval.closesAt)) throw new OpeningHoursError("OUTSIDE_OPENING_HOURS", day.weekday);
+    }
+  }
+}
+
+/**
+ * Cuts a narrower week to new opening hours. A cut can split an interval; when more than MAX_INTERVALS_PER_DAY
+ * pieces remain, the longest are kept. Days left empty are dropped.
+ */
+export function clipToOpeningHours(week: OpeningDay[], openingHours: OpeningDay[]): OpeningDay[] {
+  const result: OpeningDay[] = [];
+  for (const day of week) {
+    const pieces: OpeningInterval[] = [];
+    for (const mine of day.intervals) {
+      for (const open of dayOf(openingHours, day.weekday)) {
+        const opensAt = Math.max(mine.opensAt, open.opensAt);
+        const closesAt = Math.min(mine.closesAt, open.closesAt);
+        if (opensAt < closesAt) pieces.push({ opensAt, closesAt });
+      }
+    }
+    const kept = pieces
+      .sort((a, b) => b.closesAt - b.opensAt - (a.closesAt - a.opensAt))
+      .slice(0, MAX_INTERVALS_PER_DAY)
+      .sort((a, b) => a.opensAt - b.opensAt);
+    if (kept.length) result.push({ weekday: day.weekday, intervals: kept });
+  }
+  return result;
+}
+
+export const sameWeek = (a: OpeningDay[], b: OpeningDay[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** ISO weekday (1 = Monday) of a YYYY-MM-DD date. */
 export const isoWeekday = (date: string): number => {

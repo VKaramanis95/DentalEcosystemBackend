@@ -4,7 +4,8 @@ import type { RequestMeta } from "@/platform/utils/request-meta";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import { Licence, type LicenceDecision, type LicenceDetails, type LicenceStatus } from "../models/licence.model";
 import type { UserRead as User } from "@/modules/identity";
-import { assertHasPermission } from "@/modules/identity";
+import { assertHasPermission, rolesWithPermission } from "@/modules/identity";
+import { NOTIFICATION_LINKS, type Notifier } from "@/modules/notifications";
 import type { LicenceForReview, LicencesRepository } from "../repositories/licences.repository";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
 
@@ -14,6 +15,8 @@ export interface LicencesServiceDeps {
   audit: AuditRecorder;
   runInTransaction: <T>(work: (tx: TransactionClient) => Promise<T>) => Promise<T>;
   now?: () => Date;
+  /** Notifications: staff about licences to check, the professional about the decision. */
+  notify?: Notifier;
 }
 
 /** What the signed-in professional sees about their own licence. */
@@ -63,6 +66,12 @@ export class LicencesService {
       const licence = await this.deps.licences.create(Licence.newSubmission(user.id, details, now), tx);
       await this.deps.setProfessionalVerification(user.id, "PENDING", tx);
       await this.audit(AUDIT_ACTIONS.licenceSubmitted, user.id, licence.id, meta, { resubmission: current !== null }, tx);
+      await this.deps.notify?.toStaff(
+        rolesWithPermission("verification.review"),
+        { type: "ADMIN_LICENCE_SUBMITTED", data: { name: [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name }, link: NOTIFICATION_LINKS.adminVerification },
+        tx,
+        user.id,
+      );
       return licence;
     });
   }
@@ -96,6 +105,11 @@ export class LicencesService {
       await this.deps.setProfessionalVerification(licence.userId, decision, tx);
 
       await this.audit(AUDIT_ACTIONS.licenceReviewed, actor.id, licence.id, meta, { decision, ownerId: licence.userId }, tx);
+      await this.deps.notify?.toUsers(
+        [licence.userId],
+        { type: decision === "VERIFIED" ? "LICENCE_APPROVED" : "LICENCE_REJECTED", data: { reason: decision === "VERIFIED" ? null : reason }, link: NOTIFICATION_LINKS.verification },
+        tx,
+      );
       return licence;
     });
   }

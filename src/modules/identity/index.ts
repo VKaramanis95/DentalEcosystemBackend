@@ -15,3 +15,4 @@ export { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameRes
 export { MeResponse } from "./dtos/users.dto";
 export { USERNAME_PROBLEMS, USERNAME_STATES } from "./models/username.model";
 export { auth } from "./config/auth";
+export { rolesWithPermission } from "./policies/permissions";

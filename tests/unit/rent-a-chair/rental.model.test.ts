@@ -7,7 +7,7 @@ const NOW = new Date("2027-01-05T10:00:00.000Z");
 const LATER = new Date("2027-01-06T10:00:00.000Z");
 const rate = (unit: ChairRateVersion["unit"], priceMinor: number, minimumUnits = 1): ChairRateVersion => ({
   id: `rate-${unit}`, unit, active: true, priceMinor, currency: "EUR", minimumUnits, taxIncluded: true, effectiveFrom: NOW,
-});
+  });
 const days = toRentalPeriod({ unit: "DAY", startDate: "2027-01-12", endDate: "2027-01-14" }, ATHENS);
 const asRental = (props: NewRentalProps, id = "r1") => ChairRental.fromPersistence({ ...props, id });
 const request = (overrides: Partial<Parameters<typeof ChairRental.request>[0]> = {}) =>
@@ -83,7 +83,7 @@ describe("ChairRental", () => {
     const rental = asRental(request());
     const next = toRentalPeriod({ unit: "DAY", startDate: "2027-01-15", endDate: "2027-01-16" }, ATHENS);
     const inside = toRentalPeriod({ unit: "HOUR", date: "2027-01-14", startHour: 9, endHour: 10 }, ATHENS);
-    expect(rental.overlaps(next)).toBe(false);
-    expect(rental.overlaps(inside)).toBe(true);
+    expect(rental.overlaps(next, ATHENS)).toBe(false);
+    expect(rental.overlaps(inside, ATHENS)).toBe(true);
   });
 });

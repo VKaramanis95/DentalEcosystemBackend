@@ -1,5 +1,6 @@
 import { assertVerifiedDentist, type getLocationSummary, type isLocationOwner } from "@/modules/practices";
 import type { UserRead as User } from "@/modules/identity";
+import { NOTIFICATION_LINKS, type NotificationData, type NotificationType, type Notifier } from "@/modules/notifications";
 import { ForbiddenError } from "@/platform/errors/app.errors";
 import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/platform/validation/pagination";
 import type { RequestMeta } from "@/platform/utils/request-meta";
@@ -11,6 +12,7 @@ import {
   CANCEL_LIMIT,
   CANCEL_WINDOW_DAYS,
   ChairRental,
+  periodsOverlap,
   toRentalPeriod,
   type RentalPeriodInput,
   type RentalSide,
@@ -18,7 +20,6 @@ import {
 } from "../models/rental.model";
 import { ChairNotFoundError } from "../errors/chairs.errors";
 import { ChairNotAvailableError, OwnChairError, RentalBlockedError, RentalDuplicateError, RentalNotFoundError, RentalPeriodError } from "../errors/rentals.errors";
-import { insideHours, isoWeekday, type OpeningDay } from "@/modules/practices";
 import type { ChairsRepository } from "../repositories/chairs.repository";
 import type { RentalView, RentalsRepository } from "../repositories/rentals.repository";
 import type { ReviewsRepository } from "../repositories/reviews.repository";
@@ -31,12 +32,16 @@ export interface RentalsServiceDeps {
   practices: {
     getLocationSummary: typeof getLocationSummary;
     isLocationOwner: typeof isLocationOwner;
-    /** Opening hours of the address; hourly rentals must fall inside them once the owner has set them. */
-    openingHoursFor?: (locationIds: string[], db?: DbClient) => Promise<Map<string, OpeningDay[]>>;
   };
   audit: AuditRecorder;
   runInTransaction: <T>(work: (tx: TransactionClient) => Promise<T>) => Promise<T>;
   now?: () => Date;
+  /** The platform's commission now (basis points), frozen on each new request; 0 when not given. */
+  commissionBasisPoints?: (db?: DbClient) => Promise<number>;
+  /** Notifications to the other side of each step (requests, decisions, cancellations, ratings). */
+  notify?: Notifier;
+  /** Active owners of an address (the host side of a rental). */
+  locationOwnerIds?: (locationId: string, db?: DbClient) => Promise<string[]>;
 }
 
 export interface RentalRequestInput {
@@ -103,24 +108,25 @@ export class RentalsService {
       if (found.hostId && (await this.deps.rentals.blockedUntil(found.hostId, "HOST", now, tx))) throw new ChairNotFoundError();
       const location = await this.deps.practices.getLocationSummary(found.chair.locationId, tx);
       if (!location) throw new ChairNotFoundError();
-      const period = toRentalPeriod(input.period, location.timezone);
-      if (input.period.unit === "HOUR") {
-        const hours = (await this.deps.practices.openingHoursFor?.([location.id], tx))?.get(location.id);
-        const { date, startHour, endHour } = input.period;
-        // Addresses without opening hours yet accept any hours, as before.
-        if (hours?.length && !insideHours(hours, isoWeekday(date), startHour * 60, endHour * 60)) throw new RentalPeriodError("OUTSIDE_HOURS");
-      }
-      const rate = currentRates(found.chair.rateVersions).find((version) => version.unit === period.unit);
-      const props = ChairRental.request({ chairId, renterId: user.id, period, rate, message: input.message ?? "", now });
+      const rate = currentRates(found.chair.rateVersions).find((version) => version.unit === input.period.unit);
+      if (!rate) throw new RentalPeriodError("UNIT_NOT_OFFERED");
+      // Hourly: inside the chair's hours. Day and month: worked in the clinic's rental hours on each open day.
+      const period = toRentalPeriod(input.period, location.timezone, { hours: found.chair.hours });
+      const commissionBasisPoints = (await this.deps.commissionBasisPoints?.(tx)) ?? 0;
+      const props = ChairRental.request({ chairId, renterId: user.id, period, rate, message: input.message ?? "", now, commissionBasisPoints });
 
       await this.deps.rentals.lockChair(chairId, tx);
-      const taken = await this.deps.rentals.findOverlapping(chairId, period.startsAt, period.endsAt, ["ACCEPTED"], tx);
-      if (taken.length) throw new ChairNotAvailableError();
-      const mine = await this.deps.rentals.findOverlapping(chairId, period.startsAt, period.endsAt, ["PENDING"], tx);
+      const clashing = async (statuses: RentalStatus[]) =>
+        (await this.deps.rentals.findOverlapping(chairId, period.startsAt, period.endsAt, statuses, tx)).filter((other) =>
+          periodsOverlap(other.toSnapshot(), period, location.timezone),
+        );
+      if ((await clashing(["ACCEPTED"])).length) throw new ChairNotAvailableError();
+      const mine = await clashing(["PENDING"]);
       if (mine.some((rental) => rental.renterId === user.id && rental.statusAt(now) === "PENDING")) throw new RentalDuplicateError();
 
       const rental = await this.deps.rentals.create(props, tx);
       await this.audit(AUDIT_ACTIONS.rentalRequested, user.id, rental.id, meta, { chairId, unit: rental.unit, quantity: rental.quantity }, tx);
+      await this.notifyRental(rental.toSnapshot(), "HOST", "RENTAL_REQUESTED", tx, { quantity: rental.quantity });
       return rental.id;
     });
     return this.details(id);
@@ -155,13 +161,18 @@ export class RentalsService {
       const chairId = await this.ownedRentalChair(user, rentalId, tx);
       await this.deps.rentals.lockChair(chairId, tx);
       const rental = (await this.deps.rentals.findById(rentalId, tx))!;
-      const taken = await this.deps.rentals.findOverlapping(chairId, rental.startsAt, rental.endsAt, ["ACCEPTED"], tx);
-      if (taken.length) throw new ChairNotAvailableError();
+      const timeZone = await this.chairTimeZone(chairId, tx);
+      const clashing = async (statuses: RentalStatus[]) =>
+        (await this.deps.rentals.findOverlapping(chairId, rental.startsAt, rental.endsAt, statuses, tx)).filter(
+          (other) => other.id !== rental.id && rental.overlaps(other.toSnapshot(), timeZone),
+        );
+      if ((await clashing(["ACCEPTED"])).length) throw new ChairNotAvailableError();
       rental.accept(user.id, now);
       await this.deps.rentals.save(rental, tx);
       await this.audit(AUDIT_ACTIONS.rentalAccepted, user.id, rental.id, meta, {}, tx);
+      await this.notifyRental(rental.toSnapshot(), "RENTER", "RENTAL_ACCEPTED", tx);
 
-      const others = await this.deps.rentals.findOverlapping(chairId, rental.startsAt, rental.endsAt, ["PENDING"], tx);
+      const others = await clashing(["PENDING"]);
       let declined = 0;
       for (const other of others) {
         if (other.id === rental.id) continue;
@@ -173,6 +184,7 @@ export class RentalsService {
         other.decline(null, now, null, true);
         await this.deps.rentals.save(other, tx);
         await this.audit(AUDIT_ACTIONS.rentalAutoDeclined, user.id, other.id, meta, { acceptedRentalId: rental.id }, tx);
+        await this.notifyRental(other.toSnapshot(), "RENTER", "RENTAL_AUTO_DECLINED", tx);
         declined += 1;
       }
       return declined;
@@ -193,6 +205,7 @@ export class RentalsService {
       rental.decline(user.id, now, reason);
       await this.deps.rentals.save(rental, tx);
       await this.audit(AUDIT_ACTIONS.rentalDeclined, user.id, rental.id, meta, {}, tx);
+      await this.notifyRental(rental.toSnapshot(), "RENTER", "RENTAL_DECLINED", tx, { reason: reason?.trim() || null });
     }).catch(async (error: unknown) => {
       await this.deps.rentals.expireStale(now);
       throw error;
@@ -209,6 +222,7 @@ export class RentalsService {
       rental.withdraw(now);
       await this.deps.rentals.save(rental, tx);
       await this.audit(AUDIT_ACTIONS.rentalWithdrawn, user.id, rental.id, meta, {}, tx);
+      await this.notifyRental(rental.toSnapshot(), "HOST", "RENTAL_WITHDRAWN", tx);
     }).catch(async (error: unknown) => {
       await this.deps.rentals.expireStale(now);
       throw error;
@@ -235,11 +249,18 @@ export class RentalsService {
       rental.cancel(side, user.id, now, reason);
       await this.deps.rentals.save(rental, tx);
       await this.audit(AUDIT_ACTIONS.rentalCancelled, user.id, rental.id, meta, { side }, tx);
+      // The other side hears about it.
+      await this.notifyRental(rental.toSnapshot(), side === "RENTER" ? "HOST" : "RENTER", "RENTAL_CANCELLED", tx, { by: side, reason: reason?.trim() || null });
       const count = await this.deps.rentals.countCancellations(user.id, side, this.windowStart(now), tx);
       if (count >= CANCEL_LIMIT) {
         const until = new Date(now.getTime() + BLOCK_DAYS * 86_400_000);
         await this.deps.rentals.createBlock({ userId: user.id, side, until, rentalId: rental.id }, tx);
         await this.audit(AUDIT_ACTIONS.rentalBlocked, user.id, rental.id, meta, { side, until: until.toISOString(), cancellations: count }, tx);
+        await this.deps.notify?.toUsers(
+          [user.id],
+          { type: "RENTAL_BLOCKED", data: { side, until: until.toISOString(), cancellations: count }, link: side === "RENTER" ? NOTIFICATION_LINKS.myRentals : NOTIFICATION_LINKS.chairRequests },
+          tx,
+        );
       }
       return side;
     });
@@ -289,6 +310,8 @@ export class RentalsService {
       await this.deps.reviews.create(review, tx);
       if (review.visibleAt.getTime() === now.getTime()) await this.deps.reviews.makeVisible(rental.id, now, tx);
       await this.audit(AUDIT_ACTIONS.rentalReviewed, user.id, rental.id, meta, { subjectRole: review.subjectRole, stars: review.stars }, tx);
+      // The stars stay hidden until the other side rates too (or 14 days pass): the message only says a rating came.
+      await this.notifyRental(rental.toSnapshot(), authorIsOwner ? "RENTER" : "HOST", "RENTAL_REVIEWED", tx);
     });
     return this.details(rentalId);
   }
@@ -338,6 +361,13 @@ export class RentalsService {
   }
 
   /** The rental's chair id, if the user owns its clinic (else 404, or 403 for the requester). */
+  /** The time zone of the chair's address (working times are local). */
+  private async chairTimeZone(chairId: string, db: DbClient): Promise<string> {
+    const chair = await this.deps.chairs.findById(chairId, db);
+    const location = chair ? await this.deps.practices.getLocationSummary(chair.locationId, db) : null;
+    return location?.timezone ?? "Europe/Athens";
+  }
+
   private async ownedRentalChair(user: User, rentalId: string, tx: TransactionClient): Promise<string> {
     const rental = await this.deps.rentals.findById(rentalId, tx);
     if (!rental) throw new RentalNotFoundError();
@@ -348,6 +378,21 @@ export class RentalsService {
       throw new RentalNotFoundError();
     }
     return chair.id;
+  }
+
+  /**
+   * Tells one side of a rental what happened: the renter, or every owner of the chair's clinic. The text gets the
+   * chair's name and the start; never contact details (those stay behind acceptance).
+   */
+  private async notifyRental(rental: { chairId: string; renterId: string; startsAt: Date; unit: string }, to: "RENTER" | "HOST", type: NotificationType, db: DbClient, data: NotificationData = {}): Promise<void> {
+    if (!this.deps.notify) return;
+    const chair = await this.deps.chairs.findById(rental.chairId, db);
+    const recipients = to === "RENTER" ? [rental.renterId] : chair ? ((await this.deps.locationOwnerIds?.(chair.locationId, db)) ?? []) : [];
+    await this.deps.notify.toUsers(
+      recipients,
+      { type, data: { code: chair?.code ?? "", startsAt: rental.startsAt.toISOString(), unit: rental.unit, ...data }, link: to === "RENTER" ? NOTIFICATION_LINKS.myRentals : NOTIFICATION_LINKS.chairRequests },
+      db,
+    );
   }
 
   private audit(action: AuditAction, actorUserId: string, rentalId: string, meta: Partial<RequestMeta>, metadata: AuditMetadata, db: DbClient): Promise<void> {

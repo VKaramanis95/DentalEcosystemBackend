@@ -15,7 +15,7 @@ import { locationDetailsService } from "../container";
 
 /** Opening hours and services of an address; the clinic owner reads and replaces them. */
 
-/** GET /api/v1/locations/{id}/hours → 200 { data: { timezone, days } } */
+/** GET /api/v1/locations/{id}/hours → 200 { data: { timezone, days } } – when the dentist sees his own patients */
 export const getOpeningHours: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
@@ -30,8 +30,6 @@ export const setOpeningHours: RouteHandler = async (req, res) => {
   const saved = await locationDetailsService.setOpeningHours(user, id, toOpeningDays(body), metaFromNodeRequest(req));
   sendData(res, 200, toOpeningHoursResponse(saved));
 };
-
-
 
 /** GET /api/v1/locations/{id}/services → 200 { data: Service[] } */
 export const getLocationServices: RouteHandler = async (req, res) => {

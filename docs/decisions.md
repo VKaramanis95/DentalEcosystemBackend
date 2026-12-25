@@ -73,3 +73,21 @@ Weekly hours with up to two intervals a day (a break at midday is common). Servi
 
 ## 2026-12-21 – Only clinic opening hours
 Hourly rentals outside the clinic's opening hours are refused rather than stretching the clinic's hours. Each dentist's own hours were built and then withdrawn the same day at the owner's request, to keep the product simple: patients will book within the clinic's opening hours (and, for a renter, within the rental).
+
+## 2026-12-22 – Days and months follow the clinic's hours; chair hours are for hourly rent
+The dentist describes their clinic once (addresses, opening hours, services). A chair for rent has what is included and one or more ways to rent it (hour, day, month) with prices and minimums. Day and month renters work the clinic's opening hours on its open days (a day rental is charged per open day); hourly renters pick hours inside the chair's hours, which the owner sets inside the opening hours. This replaces the 21 Dec idea of a working time on each day or month price. Overlaps compare real working times so mornings and afternoons can be rented separately.
+
+## 2026-12-22 – Patient hours and chair rental hours are separate
+A dentist sees his own patients at some hours and rents chairs at others (often afternoons, evenings or Saturdays), so each address has two independent weekly schedules: patient hours and chair rental hours. Day and month rentals work the rental hours; the hours of hourly rent sit inside them and are cut when they shrink. Patient hours never affect chairs. Both live in one table with a `kind` column; the rental hours started as a copy of the existing hours so nothing in use changed.
+
+## 2026-12-23 – The clinic hours are the rental hours; chairs have no hours of their own
+The owner sets one schedule for renting, the clinic hours, separate from his patient hours. Every rental falls inside them: by the hour the renter picks the hours, by the day or month they are worked in full. Per-chair hours were removed to keep the form simple.
+
+## 2026-12-23 (later) – Hours per chair; the clinic details are for patients
+The owner sets when each chair can be rented in the chair form itself; two chairs may differ. The address's hours and services are only what he offers his own patients. Every rental falls inside the chair's hours: by the hour the renter picks, by the day or month they are worked in full.
+
+## 2026-12-25 – Platform commission on chair rentals
+One percentage for everyone, deducted from the owner (the renter pays the listed price). Finance admins change it; each change applies to new requests and is kept as history, and every rental freezes the rate of its request. Only the owner sees it. Collected once payments exist.
+
+## 2026-12-25 – Notifications with an email outbox
+A bell for dentists and staff across the dentist's lifecycle (licence, username, address, chair, every rental step) and for the staff's review queues. Notifications is a module without dependencies, called inside each change's transaction. Emails are infrastructure only: important notifications wait in an outbox, sent by a command once a provider is chosen and NOTIFICATION_EMAILS=true.

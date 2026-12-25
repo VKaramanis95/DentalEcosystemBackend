@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS = {
   chairCreated: "chairs.created",
   chairUpdated: "chairs.updated",
   chairRatesChanged: "chairs.rates_changed",
+  commissionUpdated: "platform.commission_updated",
+  chairHoursUpdated: "chairs.hours_updated",
   chairPublished: "chairs.published",
   chairUnpublished: "chairs.unpublished",
   chairDeleted: "chairs.deleted",

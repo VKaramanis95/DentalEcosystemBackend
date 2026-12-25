@@ -1,4 +1,6 @@
-import { addDays, addMonths, daysBetween, zonedToUtc } from "@/platform/utils/zoned-time";
+import { commissionOf } from "./commission.model";
+import { addDays, addMonths, daysBetween, zonedDate, zonedToUtc } from "@/platform/utils/zoned-time";
+import { insideHours, isoWeekday, type OpeningDay } from "@/modules/practices";
 import { containsContactDetails, type ChairRateUnit, type ChairRateVersion } from "./chair.model";
 import {
   RentalCancelTooLateError,
@@ -18,6 +20,10 @@ import {
  * - The period is [startsAt, endsAt) in UTC, built from the address's local time.
  * - Cancelling (22 Dec 2026): either side may cancel an ACCEPTED rental up to 48 hours before it starts (CANCELLED).
  *   The 3rd cancellation by the same person on the same side within 90 days blocks that side for 14 days.
+ * - Hours (22 Dec 2026): hourly rentals fall inside the chair's weekly hours (set by the owner, inside the opening
+ *   hours). Day and month rentals are worked in the clinic's rental hours on each open day; a day rental is charged
+ *   per open day. The clinic's week is frozen on the rental, and overlaps compare the actual working times, so a day
+ *   rental on a clinic open 09:00–14:00 and an hourly rental 17:00–21:00 can share a chair.
  */
 
 export const RENTAL_STATUSES = ["PENDING", "ACCEPTED", "DECLINED", "WITHDRAWN", "EXPIRED", "CANCELLED"] as const;
@@ -48,45 +54,121 @@ export type RentalPeriodInput =
   | { unit: "DAY"; startDate: string; endDate: string }
   | { unit: "CALENDAR_MONTH"; startMonth: string; months: number };
 
-export interface RentalPeriod {
+/** When a day or month rental is worked: the clinic's week at the request; null = continuous (hourly, older rows). */
+export interface WorkPattern {
+  workWeek: OpeningDay[] | null;
+}
+
+export interface RentalPeriod extends WorkPattern {
   unit: ChairRateUnit;
   startsAt: Date;
   endsAt: Date;
   quantity: number;
 }
 
-/** Turns the chosen period into UTC instants and a quantity; checks its shape (not the minimum or the dates' future). */
-export function toRentalPeriod(input: RentalPeriodInput, timeZone: string): RentalPeriod {
-  switch (input.unit) {
-    case "HOUR": {
-      if (input.endHour <= input.startHour) throw new RentalPeriodError("END_BEFORE_START");
-      return {
-        unit: "HOUR",
-        startsAt: zonedToUtc(input.date, input.startHour * 60, timeZone),
-        endsAt: zonedToUtc(input.date, input.endHour * 60, timeZone),
-        quantity: input.endHour - input.startHour,
-      };
-    }
-    case "DAY": {
-      const days = daysBetween(input.startDate, input.endDate) + 1;
-      if (days < 1) throw new RentalPeriodError("END_BEFORE_START");
-      if (days > MAX_RENTAL_DAYS) throw new RentalPeriodError("TOO_LONG");
-      return {
-        unit: "DAY",
-        startsAt: zonedToUtc(input.startDate, 0, timeZone),
-        endsAt: zonedToUtc(addDays(input.endDate, 1), 0, timeZone),
-        quantity: days,
-      };
-    }
-    case "CALENDAR_MONTH": {
-      return {
-        unit: "CALENDAR_MONTH",
-        startsAt: zonedToUtc(addMonths(input.startMonth, 0), 0, timeZone),
-        endsAt: zonedToUtc(addMonths(input.startMonth, input.months), 0, timeZone),
-        quantity: input.months,
-      };
-    }
+/** The chair's hours: when it can be rented, by the hour, the day or the month. */
+export interface RentalSchedule {
+  hours: readonly OpeningDay[];
+}
+
+const intervalsOn = (week: readonly OpeningDay[], weekday: number) => week.find((day) => day.weekday === weekday)?.intervals ?? [];
+
+/** The dates from first to last (inclusive) on which the week has hours. */
+function openDates(first: string, last: string, week: readonly OpeningDay[]): string[] {
+  const dates: string[] = [];
+  for (let date = first; daysBetween(date, last) >= 0; date = addDays(date, 1)) {
+    if (intervalsOn(week, isoWeekday(date)).length) dates.push(date);
   }
+  return dates;
+}
+
+/**
+ * Turns the chosen period into UTC instants, a quantity and the work pattern; checks it against the chair's hours
+ * (not the minimum or the dates' future). Hourly: the renter's hours, inside the chair's hours. Day and month: worked
+ * in the chair's hours on each day they are set; a day rental is charged per such day. Chairs without hours (older
+ * listings) keep the old behaviour: any hour, whole calendar days.
+ */
+export function toRentalPeriod(input: RentalPeriodInput, timeZone: string, schedule: RentalSchedule = { hours: [] }): RentalPeriod {
+  if (input.unit === "HOUR") {
+    if (input.endHour <= input.startHour) throw new RentalPeriodError("END_BEFORE_START");
+    if (schedule.hours.length && !insideHours([...schedule.hours], isoWeekday(input.date), input.startHour * 60, input.endHour * 60)) {
+      throw new RentalPeriodError("OUTSIDE_HOURS");
+    }
+    return {
+      unit: "HOUR",
+      startsAt: zonedToUtc(input.date, input.startHour * 60, timeZone),
+      endsAt: zonedToUtc(input.date, input.endHour * 60, timeZone),
+      quantity: input.endHour - input.startHour,
+      workWeek: null,
+    };
+  }
+
+  let first: string;
+  let last: string;
+  if (input.unit === "DAY") {
+    const days = daysBetween(input.startDate, input.endDate) + 1;
+    if (days < 1) throw new RentalPeriodError("END_BEFORE_START");
+    if (days > MAX_RENTAL_DAYS) throw new RentalPeriodError("TOO_LONG");
+    [first, last] = [input.startDate, input.endDate];
+  } else {
+    [first, last] = [addMonths(input.startMonth, 0), addDays(addMonths(input.startMonth, input.months), -1)];
+  }
+
+  const week = schedule.hours.map((day) => ({ weekday: day.weekday, intervals: day.intervals.map((interval) => ({ ...interval })) }));
+  if (!week.length) {
+    // A chair without hours (older listings): whole calendar days, as before.
+    return {
+      unit: input.unit,
+      startsAt: zonedToUtc(first, 0, timeZone),
+      endsAt: zonedToUtc(addDays(last, 1), 0, timeZone),
+      quantity: input.unit === "DAY" ? daysBetween(first, last) + 1 : input.months,
+      workWeek: null,
+    };
+  }
+  const dates = openDates(first, last, week);
+  if (!dates.length) throw new RentalPeriodError("NO_WORKING_DAYS");
+  const firstDay = intervalsOn(week, isoWeekday(dates[0]!));
+  const lastDay = intervalsOn(week, isoWeekday(dates[dates.length - 1]!));
+  return {
+    unit: input.unit,
+    startsAt: zonedToUtc(dates[0]!, firstDay[0]!.opensAt, timeZone),
+    endsAt: zonedToUtc(dates[dates.length - 1]!, lastDay[lastDay.length - 1]!.closesAt, timeZone),
+    quantity: input.unit === "DAY" ? dates.length : input.months,
+    workWeek: week,
+  };
+}
+
+type Timed = WorkPattern & { startsAt: Date; endsAt: Date };
+
+/** The actual working blocks of a rental: one block when continuous, else each opening interval on each open date. */
+export function workBlocks(rental: Timed, timeZone: string): [number, number][] {
+  const week = rental.workWeek;
+  if (!week?.length) return [[rental.startsAt.getTime(), rental.endsAt.getTime()]];
+  const first = zonedDate(rental.startsAt, timeZone);
+  const last = zonedDate(new Date(rental.endsAt.getTime() - 1), timeZone);
+  return openDates(first, last, week).flatMap((date) =>
+    intervalsOn(week, isoWeekday(date)).map((interval): [number, number] => [
+      zonedToUtc(date, interval.opensAt, timeZone).getTime(),
+      zonedToUtc(date, interval.closesAt, timeZone).getTime(),
+    ]),
+  );
+}
+
+/** Whether two rentals share any working time. */
+export function periodsOverlap(a: Timed, b: Timed, timeZone: string): boolean {
+  if (!(a.startsAt.getTime() < b.endsAt.getTime() && b.startsAt.getTime() < a.endsAt.getTime())) return false;
+  const left = workBlocks(a, timeZone);
+  const right = workBlocks(b, timeZone);
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    const [aStart, aEnd] = left[i]!;
+    const [bStart, bEnd] = right[j]!;
+    if (aStart < bEnd && bStart < aEnd) return true;
+    if (aEnd <= bEnd) i += 1;
+    else j += 1;
+  }
+  return false;
 }
 
 export interface RentalProps {
@@ -98,8 +180,12 @@ export interface RentalProps {
   endsAt: Date;
   quantity: number;
   rateVersionId: string | null;
+  workWeek: OpeningDay[] | null;
   unitPriceMinor: number;
   totalMinor: number;
+  /** The platform's commission at the request (basis points, 1000 = 10%) and its amount, from the owner's side. */
+  commissionBasisPoints: number;
+  commissionMinor: number;
   currency: "EUR";
   taxIncluded: boolean;
   message: string;
@@ -131,6 +217,8 @@ export class ChairRental {
     rate: ChairRateVersion | undefined;
     message: string;
     now: Date;
+    /** The platform's commission now, frozen on the rental (basis points). */
+    commissionBasisPoints?: number;
   }): NewRentalProps {
     const { period, rate, now } = input;
     if (!rate) throw new RentalPeriodError("UNIT_NOT_OFFERED");
@@ -147,8 +235,11 @@ export class ChairRental {
       endsAt: period.endsAt,
       quantity: period.quantity,
       rateVersionId: rate.id,
+      workWeek: period.workWeek,
       unitPriceMinor: rate.priceMinor,
       totalMinor: rate.priceMinor * period.quantity,
+      commissionBasisPoints: input.commissionBasisPoints ?? 0,
+      commissionMinor: commissionOf(rate.priceMinor * period.quantity, input.commissionBasisPoints ?? 0),
       currency: "EUR",
       taxIncluded: rate.taxIncluded,
       message,
@@ -176,8 +267,10 @@ export class ChairRental {
   get startsAt(): Date { return this.props.startsAt; }
   get endsAt(): Date { return this.props.endsAt; }
   get quantity(): number { return this.props.quantity; }
+  get workWeek(): OpeningDay[] | null { return this.props.workWeek; }
   get unitPriceMinor(): number { return this.props.unitPriceMinor; }
   get totalMinor(): number { return this.props.totalMinor; }
+  get commissionMinor(): number { return this.props.commissionMinor; }
   get taxIncluded(): boolean { return this.props.taxIncluded; }
   get message(): string { return this.props.message; }
   get declineReason(): string | null { return this.props.declineReason; }
@@ -191,9 +284,9 @@ export class ChairRental {
     return this.props.status;
   }
 
-  /** Whether the two periods share any time. */
-  overlaps(other: { startsAt: Date; endsAt: Date }): boolean {
-    return this.props.startsAt.getTime() < other.endsAt.getTime() && other.startsAt.getTime() < this.props.endsAt.getTime();
+  /** Whether the two rentals share any working time. */
+  overlaps(other: Timed, timeZone: string): boolean {
+    return periodsOverlap(this.props, other, timeZone);
   }
 
   private assertPending(now: Date, action: string): void {

@@ -4,8 +4,10 @@ import {
   toPublicChairResponse,
   CreateChairRequest,
   ReviewChairRequest,
+  SetChairHoursRequest,
   SetChairRatesRequest,
   UpdateChairRequest,
+  toChairHours,
   toChairReviewResponse,
   toOwnedChairResponse,
 } from "../dtos/chairs.dto";
@@ -59,6 +61,14 @@ export const setChairRates: RouteHandler = async (req, res) => {
   const { id } = parseInput(IdParams, req.query);
   const { rates } = parseInput(SetChairRatesRequest, req.body);
   sendData(res, 200, toOwnedChairResponse(await chairsService.setRates(user, id, rates, metaFromNodeRequest(req))));
+};
+
+/** PUT /api/v1/chairs/{id}/hours { days } → 200 (400 OPENING_HOURS_INVALID) – when the chair can be rented */
+export const setChairHours: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const body = parseInput(SetChairHoursRequest, req.body);
+  sendData(res, 200, toOwnedChairResponse(await chairsService.setHours(user, id, toChairHours(body), metaFromNodeRequest(req))));
 };
 
 /** POST /api/v1/chairs/{id}/publish → 200 (409 CHAIR_NOT_READY with details.missing, 400 CHAIR_CONTACT_DETAILS) */

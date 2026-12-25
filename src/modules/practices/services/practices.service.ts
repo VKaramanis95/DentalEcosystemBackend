@@ -18,7 +18,8 @@ import {
   type PremisesReviewState,
 } from "../models/practice.model";
 import type { UserRead as User } from "@/modules/identity";
-import { assertHasPermission } from "@/modules/identity";
+import { assertHasPermission, rolesWithPermission } from "@/modules/identity";
+import { NOTIFICATION_LINKS, type Notifier } from "@/modules/notifications";
 import type {
   LocationReviewItem,
   MyPractice,
@@ -40,6 +41,8 @@ export interface PracticesServiceDeps {
   audit: AuditRecorder;
   runInTransaction: <T>(work: (tx: TransactionClient) => Promise<T>) => Promise<T>;
   now?: () => Date;
+  /** Notifications: staff about addresses to check, owners about the decision. */
+  notify?: Notifier;
 }
 
 export interface ClinicNames {
@@ -67,6 +70,23 @@ export class PracticesService {
 
   async getLocationSummary(id: string, db?: DbClient) {
     return (await this.deps.practices.findLocation(id, db))?.toSnapshot() ?? null;
+  }
+
+  /** Active owners of the clinic an address belongs to (for notifications). */
+  async locationOwnerIds(locationId: string, db?: DbClient): Promise<string[]> {
+    const location = await this.getLocationSummary(locationId, db);
+    if (!location) return [];
+    return (await this.deps.practices.findOrganization(location.organizationId, db))?.ownerIds ?? [];
+  }
+
+  /** Staff who check addresses hear about a new or changed one. */
+  private notifyStaffOfAddress(location: Location, clinicName: string, db: DbClient, exceptUserId: string): Promise<void> | undefined {
+    return this.deps.notify?.toStaff(
+      rolesWithPermission("verification.review"),
+      { type: "ADMIN_LOCATION_SUBMITTED", data: { clinic: clinicName, municipality: location.toSnapshot().municipality }, link: NOTIFICATION_LINKS.adminVerification },
+      db,
+      exceptUserId,
+    );
   }
 
   async isLocationOwner(userId: string, locationId: string, db?: DbClient): Promise<boolean> {
@@ -116,6 +136,7 @@ export class PracticesService {
         tx,
       );
       await this.audit(AUDIT_ACTIONS.clinicCreated, user.id, "organization", result.organization.id, meta, { locationId: result.location.id }, tx);
+      await this.notifyStaffOfAddress(result.location, result.organization.publicName, tx, user.id);
       return result;
     });
   }
@@ -138,6 +159,8 @@ export class PracticesService {
       const now = this.now();
       const location = await this.deps.practices.addLocation(organizationId, Location.newLocation(input, now), user.id, now, tx);
       await this.audit(AUDIT_ACTIONS.locationAdded, user.id, "location", location.id, meta, { organizationId }, tx);
+      const organization = await this.deps.practices.findOrganization(organizationId, tx);
+      await this.notifyStaffOfAddress(location, organization?.publicName ?? "", tx, user.id);
       return location;
     });
   }
@@ -150,6 +173,10 @@ export class PracticesService {
       const backToReview = location.edit(input, this.now());
       await this.deps.practices.saveLocation(location, tx);
       await this.audit(AUDIT_ACTIONS.locationUpdated, user.id, "location", location.id, meta, { backToReview }, tx);
+      if (backToReview) {
+        const organization = await this.deps.practices.findOrganization(location.organizationId, tx);
+        await this.notifyStaffOfAddress(location, organization?.publicName ?? "", tx, user.id);
+      }
       return { location, backToReview };
     });
   }
@@ -269,6 +296,16 @@ export class PracticesService {
       location.review(decision, actor.id, this.now(), reason);
       await this.deps.practices.saveLocation(location, tx);
       await this.audit(AUDIT_ACTIONS.locationReviewed, actor.id, "location", location.id, meta, { decision }, tx);
+      const snapshot = location.toSnapshot();
+      await this.deps.notify?.toUsers(
+        organization?.ownerIds ?? [],
+        {
+          type: decision === "APPROVED" ? "LOCATION_APPROVED" : "LOCATION_REJECTED",
+          data: { clinic: organization?.publicName ?? "", address: [snapshot.addressLine1, snapshot.municipality].filter(Boolean).join(", "), reason: decision === "APPROVED" ? null : reason },
+          link: NOTIFICATION_LINKS.myClinics,
+        },
+        tx,
+      );
       return location;
     });
   }

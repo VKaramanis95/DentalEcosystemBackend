@@ -1,6 +1,6 @@
 import type { UserRead as User } from "@/modules/identity";
 import { AUDIT_ACTIONS, type AuditRecorder } from "@/platform/audit/audit.types";
-import type { DbClient, TransactionClient } from "@/platform/database/transaction";
+import type { TransactionClient } from "@/platform/database/transaction";
 import type { RequestMeta } from "@/platform/utils/request-meta";
 import {
   normalizeOpeningHours,
@@ -25,17 +25,13 @@ export interface LocationDetailsServiceDeps {
 }
 
 /**
- * The clinic owner keeps the weekly opening hours and the services of each address.
- * Changing them does not send the address back to the premises review.
+ * The clinic owner keeps, per address, what he offers his own patients: the weekly hours when he sees them and the
+ * services. Chairs for rent have their own hours (rent-a-chair). Changing them does not send the address back to review.
  */
 export class LocationDetailsService {
   constructor(private readonly deps: LocationDetailsServiceDeps) {}
 
-  /** Opening hours of addresses, for other modules (no permission check: hours are not private). */
-  openingHoursFor(locationIds: string[], db?: DbClient): Promise<Map<string, OpeningDay[]>> {
-    return this.deps.details.openingHoursFor(locationIds, db);
-  }
-
+  /** The hours when the dentist sees his own patients. */
   async getOpeningHours(user: User, locationId: string): Promise<WeeklyHours> {
     const location = await this.deps.practices.getOwnedLocation(user.id, locationId);
     return { timezone: location.timezone, days: await this.deps.details.getOpeningHours(locationId) };
