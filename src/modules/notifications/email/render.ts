@@ -13,6 +13,8 @@ const SUBJECTS: Record<NotificationType, string> = {
   LOCATION_REJECTED: "Η διεύθυνση του ιατρείου δεν εγκρίθηκε",
   CHAIR_TAKEN_DOWN: "Η αγγελία έδρας απενεργοποιήθηκε",
   CHAIR_REACTIVATED: "Η αγγελία έδρας ενεργοποιήθηκε ξανά",
+  CHAIRS_PUBLISHED: "Οι έδρες σας δημοσιεύτηκαν",
+  CHAIRS_READY_TO_PUBLISH: "Η διεύθυνση εγκρίθηκε: δημοσιεύστε τις έδρες σας",
   RENTAL_REQUESTED: "Νέο αίτημα ενοικίασης έδρας",
   RENTAL_ACCEPTED: "Το αίτημα ενοικίασης έγινε δεκτό",
   RENTAL_DECLINED: "Το αίτημα ενοικίασης απορρίφθηκε",

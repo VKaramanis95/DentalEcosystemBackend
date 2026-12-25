@@ -10,7 +10,7 @@ import {
 } from "@/modules/practices";
 import { ChairCodeTakenError, ChairLimitReachedError, ChairNotFoundError } from "../errors/chairs.errors";
 import { ChairInUseError } from "../errors/rentals.errors";
-import { ForbiddenError } from "@/platform/errors/app.errors";
+import { AppError, ForbiddenError } from "@/platform/errors/app.errors";
 import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/platform/validation/pagination";
 import type { RequestMeta } from "@/platform/utils/request-meta";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
@@ -197,12 +197,20 @@ export class ChairsService {
     });
   }
 
-  /** Publishes at once (needs an approved address, a price, a description and no contact details); staff check afterwards. */
-  async publish(user: User, chairId: string, meta: Partial<RequestMeta> = {}): Promise<OwnedChair> {
+  /**
+   * Publishes at once (needs an approved address, a price, hours, a description and no contact details); staff check
+   * afterwards. While the address waits for its review, the request is kept and the chair is published when staff
+   * approve the address (`publishAfterAddressApproval`).
+   */
+  async publish(user: User, chairId: string, meta: Partial<RequestMeta> = {}): Promise<OwnedChair & { waitingForAddress: boolean }> {
     return this.deps.runInTransaction(async (tx) => {
       const { chair, location } = await this.ownedChair(user, chairId, tx);
-      chair.listing.publish(this.now(), location.reviewState === "APPROVED", currentRates(chair.rateVersions), chair.hours);
+      const outcome = chair.listing.publish(this.now(), location.reviewState === "APPROVED", currentRates(chair.rateVersions), chair.hours);
       await this.deps.chairs.saveListing(chair.listing, tx);
+      if (outcome === "WAITING_FOR_ADDRESS") {
+        await this.audit(AUDIT_ACTIONS.chairPublishWaiting, user.id, chair.id, meta, {}, tx);
+        return { chair, location, waitingForAddress: true };
+      }
       await this.audit(AUDIT_ACTIONS.chairPublished, user.id, chair.id, meta, {}, tx);
       await this.deps.notify?.toStaff(
         rolesWithPermission("verification.review"),
@@ -210,8 +218,51 @@ export class ChairsService {
         tx,
         user.id,
       );
-      return { chair, location };
+      return { chair, location, waitingForAddress: false };
     });
+  }
+
+  /**
+   * Staff approved an address (called inside their review transaction): chairs whose owner already pressed Publish
+   * are published now; the owners hear which were published and which still wait for them (drafts, or something
+   * missing). Staff hear about the new listings as usual, except the reviewer.
+   */
+  async publishAfterAddressApproval(locationId: string, context: { reviewerId: string; address: string }, db: TransactionClient): Promise<void> {
+    const now = this.now();
+    let published = 0;
+    let waiting = 0;
+    for (const chair of await this.deps.chairs.listForLocation(locationId, db)) {
+      const listing = chair.listing;
+      if (listing.state === "PUBLISHED" || listing.state === "PENDING_REVIEW" || listing.state === "REJECTED") continue;
+      if (!listing.publishWhenApproved) {
+        if (listing.state === "DRAFT") waiting += 1;
+        continue;
+      }
+      try {
+        listing.publish(now, true, currentRates(chair.rateVersions), chair.hours);
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        listing.unpublish(); // Something is missing now (e.g. the hours were removed): the owner publishes it himself.
+        await this.deps.chairs.saveListing(listing, db);
+        waiting += 1;
+        continue;
+      }
+      await this.deps.chairs.saveListing(listing, db);
+      await this.audit(AUDIT_ACTIONS.chairPublished, context.reviewerId, chair.id, {}, { afterAddressApproval: true }, db);
+      await this.deps.notify?.toStaff(
+        rolesWithPermission("verification.review"),
+        { type: "ADMIN_CHAIR_PUBLISHED", data: { code: chair.code, municipality: context.address }, link: NOTIFICATION_LINKS.adminVerification },
+        db,
+        context.reviewerId,
+      );
+      published += 1;
+    }
+    if (!published && !waiting) return;
+    const owners = (await this.deps.locationOwnerIds?.(locationId, db)) ?? [];
+    if (published)
+      await this.deps.notify?.toUsers(owners, { type: "CHAIRS_PUBLISHED", data: { count: published, address: context.address }, link: NOTIFICATION_LINKS.myClinics }, db);
+    if (waiting)
+      await this.deps.notify?.toUsers(owners, { type: "CHAIRS_READY_TO_PUBLISH", data: { count: waiting, address: context.address }, link: NOTIFICATION_LINKS.myClinics }, db);
   }
 
   /**

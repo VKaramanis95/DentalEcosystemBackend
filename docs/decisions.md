@@ -91,3 +91,12 @@ One percentage for everyone, deducted from the owner (the renter pays the listed
 
 ## 2026-12-25 – Notifications with an email outbox
 A bell for dentists and staff across the dentist's lifecycle (licence, username, address, chair, every rental step) and for the staff's review queues. Notifications is a module without dependencies, called inside each change's transaction. Emails are infrastructure only: important notifications wait in an outbox, sent by a command once a provider is chosen and NOTIFICATION_EMAILS=true.
+
+## 2026-12-25 – Find a dentist: public, verified, prices chosen per service
+The directory needs no sign-in. It lists dentists with a verified licence, an active account, a profile and at least one approved, active address of their own clinic; only those addresses show. It shows the clinic's public name and the exact practice address with its map point, but no phone or email: patients will contact dentists through the platform. Each dentist chooses per service who sees the price (everyone, signed-in users, nobody), as on Doctor Anytime; the result card shows one service with its price, like other directories. The map point is found automatically from the address (OpenStreetMap) and the dentist can move it.
+
+## 2026-12-25 – Chairs go live when the address is approved
+The owner can press Publish while the address waits for its review: the chair is published as soon as staff approve the address, and the owner is told. Drafts he has not published yet get a reminder instead. Before, he had to come back after the approval and press Publish.
+
+## 2026-12-25 – Username at sign-up, no staff approval
+The registration form asks for the public username and it applies at once; it only has to be free (case-insensitive) and follow the automatic rules (format, not the person's real names, no contact details or staff-like words). Staff no longer approve usernames; the review endpoints and the admin page were removed, and waiting names were made public by a migration.

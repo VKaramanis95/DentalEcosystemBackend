@@ -11,6 +11,7 @@ import {
   MAX_MUNICIPALITY_LENGTH,
   MAX_ORGANIZATION_NAME_LENGTH,
   MAX_PREMISES_REASON_LENGTH,
+  PIN_SOURCES,
   PRACTICE_APPROVAL_STATES,
   PRACTICE_SOURCES,
   PREMISES_REVIEW_STATES,
@@ -45,8 +46,21 @@ export const LocationRequest = z.object({
     .nullish(),
   /** How many chairs (treatment stations) the address has; the owner lists at most this many. */
   chairCount: z.number().int().min(MIN_CHAIR_COUNT).max(MAX_CHAIR_COUNT),
+  /** The map point the owner checked in the form (inside Greece); leave out to find it from the address after saving. */
+  pin: z
+    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), source: z.enum(PIN_SOURCES) })
+    .nullish(),
 });
 export type LocationRequest = z.infer<typeof LocationRequest>;
+
+/** POST /api/v1/locations/locate – find a typed address on the map before saving it. */
+export const LocateAddressRequest = z.object({
+  addressLine1: text(3, MAX_ADDRESS_LINE_LENGTH),
+  postalCode: z.string().trim().refine(isValidGreekPostalCode, { message: "Enter a five-digit postal code." }),
+  municipality: text(2, MAX_MUNICIPALITY_LENGTH),
+});
+
+export const MapPointResponse = z.object({ latitude: z.number(), longitude: z.number() });
 
 export const ClinicNamesRequest = z.object({
   publicName: text(2, MAX_ORGANIZATION_NAME_LENGTH),
@@ -57,6 +71,12 @@ export const ClinicNamesRequest = z.object({
 export const CreateClinicRequest = ClinicNamesRequest.extend({ location: LocationRequest });
 
 
+
+/** PUT /api/v1/locations/{id}/pin – the owner places the map point (inside Greece). */
+export const SetPinRequest = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
 
 /** GET /api/v1/locations/reviews?state=&page=&limit= */
 export const LocationReviewsQuery = paginationQuery(["submittedAt"]).extend({ state: z.enum(PREMISES_REVIEW_STATES).optional() });
@@ -82,6 +102,8 @@ export const LocationResponse = z.object({
   countryCode: z.string(),
   phone: z.string().nullable(),
   chairCount: z.number().int(),
+  /** Map point for "Find a dentist"; null until found from the address or placed by the owner. */
+  pin: z.object({ latitude: z.number(), longitude: z.number(), source: z.enum(PIN_SOURCES) }).nullable(),
   /** False when the owner took the address off public view. */
   active: z.boolean(),
   deactivatedAt: z.iso.datetime().nullable(),
@@ -132,6 +154,10 @@ export function toLocationResponse(location: import("../models/practice.model").
     countryCode: location.countryCode,
     phone: location.phone,
     chairCount: location.chairCount,
+    pin:
+      location.latitude !== null && location.longitude !== null && location.pinSource
+        ? { latitude: location.latitude, longitude: location.longitude, source: location.pinSource }
+        : null,
     active: location.active,
     deactivatedAt: iso(location.deactivatedAt),
     reviewState: location.reviewState,

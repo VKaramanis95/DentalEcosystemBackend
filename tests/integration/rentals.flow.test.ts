@@ -153,8 +153,8 @@ describe("rentals flow", () => {
     expect(week.days[0]?.intervals).toEqual([{ opensAt: 540, closesAt: 840 }, { opensAt: 1020, closesAt: 1260 }]);
     expect((await locationDetailsService.getOpeningHours(await load(ownerId), location.id)).days).toEqual(week.days);
     const saved = await locationDetailsService.setServices(await load(ownerId), location.id, [
-      { code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000 },
-      { code: null, customName: "Νάρθηκας νυκτός", durationMinutes: 30, priceFromMinor: null },
+      { code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" },
+      { code: null, customName: "Νάρθηκας νυκτός", durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" },
     ]);
     expect(saved.map((item) => item.code ?? item.customName)).toEqual(["CLEANING", "Νάρθηκας νυκτός"]);
     await locationDetailsService.setServices(await load(ownerId), location.id, [saved[1]!]);

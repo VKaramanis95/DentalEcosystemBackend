@@ -26,6 +26,8 @@ export const AUDIT_ACTIONS = {
   locationDeleted: "locations.deleted",
   locationHoursUpdated: "locations.hours_updated",
   locationServicesUpdated: "locations.services_updated",
+  locationPinSet: "locations.pin_set",
+  chairPublishWaiting: "chairs.publish_waiting",
   clinicDeactivated: "clinics.deactivated",
   clinicReactivated: "clinics.reactivated",
   clinicDeleted: "clinics.deleted",

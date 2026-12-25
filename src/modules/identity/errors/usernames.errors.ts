@@ -13,20 +13,9 @@ export class UsernameTakenError extends AppError {
   }
 }
 
-export class UsernameNotPendingError extends AppError {
-  constructor() {
-    super("USERNAME_NOT_PENDING", "This username has already been reviewed or changed.", 409);
-  }
-}
-
 export class UsernameNotAvailableError extends ForbiddenError {
   constructor() {
     super("Staff accounts do not use a public username.");
   }
 }
 
-export class UsernameRejectionReasonRequiredError extends AppError {
-  constructor() {
-    super("REJECTION_REASON_REQUIRED", "A reason is required when rejecting a username.", 400);
-  }
-}

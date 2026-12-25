@@ -88,4 +88,20 @@ describe("notifications flow", () => {
     expect(await notificationsService.unreadCount(dentistId)).toBe(2);
     expect(await prisma.notification.count({ where: { userId: dentistId, emailWanted: true, emailedAt: null } })).toBe(3);
   });
+
+  it("publishes a chair the owner published before the address was approved, when staff approve it", async () => {
+    const ownerId = await createUser("early", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    const checkerId = await createUser("checker2", {});
+    await prisma.platformRoleAssignment.create({ data: { userId: checkerId, role: "VERIFICATION_ADMIN" } });
+    const load = (id: string) => usersService.loadSignedInUser(id);
+    const { location } = await practicesService.createClinic(await load(ownerId), { publicName: "Early Clinic", location: { ...address, addressLine1: "Ερμού 7" } });
+    const { chair } = await chairsService.create(await load(ownerId), location.id, chairInput);
+    await giveHours(await load(ownerId), location.id, chair.id);
+    expect((await chairsService.publish(await load(ownerId), chair.id)).waitingForAddress).toBe(true);
+    expect(await prisma.chairListing.findUniqueOrThrow({ where: { resourceId: chair.id } })).toMatchObject({ state: "DRAFT", publishWhenApproved: true });
+
+    await practicesService.reviewLocation(await load(checkerId), location.id, "APPROVED", null);
+    expect(await prisma.chairListing.findUniqueOrThrow({ where: { resourceId: chair.id } })).toMatchObject({ state: "PUBLISHED", publishWhenApproved: false });
+    expect(await types(ownerId)).toEqual(["LOCATION_APPROVED", "CHAIRS_PUBLISHED"]);
+  });
 });

@@ -65,3 +65,17 @@ export class LastLocationError extends AppError {
     super("LAST_LOCATION", "This is the clinic's only address; delete the clinic instead.", 409);
   }
 }
+
+/** A map point must be inside Greece (400 LOCATION_PIN_INVALID). */
+export class LocationPinInvalidError extends AppError {
+  constructor() {
+    super("LOCATION_PIN_INVALID", "The map point must be inside Greece.", 400);
+  }
+}
+
+/** The address could not be found on the map; the owner places the point by hand (422 LOCATION_NOT_FOUND_ON_MAP). */
+export class LocationNotFoundOnMapError extends AppError {
+  constructor() {
+    super("LOCATION_NOT_FOUND_ON_MAP", "The address was not found on the map. Place the point by hand.", 422);
+  }
+}

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ChairsService, type ChairInput } from "@/modules/rent-a-chair/services/chairs.service";
 import type { ChairRateInput } from "@/modules/rent-a-chair/models/chair.model";
 import { PracticesService } from "@/modules/practices/services/practices.service";
-import { FakeAudit, InMemoryChairsRepository, InMemoryPracticesRepository, fakeTransactionRunner } from "../../helpers/fakes";
+import { FakeAudit, FakeNotifier, InMemoryChairsRepository, InMemoryPracticesRepository, fakeTransactionRunner } from "../../helpers/fakes";
 import { buildStaff, buildUser } from "../../helpers/users";
 
 const NOW = new Date("2026-12-19T10:00:00.000Z");
@@ -74,13 +74,36 @@ describe("ChairsService", () => {
     expect(audit.entries.at(-1)).toMatchObject({ action: "chairs.created", entityType: "chair", entityId: chair.id, actorUserId: OWNER_ID });
   });
 
-  it("can be prepared before the address is approved but published only after", async () => {
+  it("can be published before the address is approved: it goes live when staff approve the address", async () => {
+    const notify = new FakeNotifier();
+    service = new ChairsService({ chairs, practices: practicesService, audit, runInTransaction: fakeTransactionRunner().run, now: () => NOW, notify, locationOwnerIds: practicesService.locationOwnerIds.bind(practicesService) });
+    practicesService.onLocationApproved((locationId, context, db) => service.publishAfterAddressApproval(locationId, context, db));
     const locationId = await clinicAddress(false);
     const { chair } = await service.create(owner, locationId, chairInput);
-    await expect(service.publish(owner, chair.id)).rejects.toMatchObject({ code: "CHAIR_NOT_READY", details: { missing: ["APPROVED_ADDRESS"] } });
+    const { chair: draft } = await service.create(owner, locationId, { ...chairInput, code: "Chair 2" });
+    const waiting = await service.publish(owner, chair.id);
+    expect(waiting.waitingForAddress).toBe(true);
+    expect(waiting.chair.listing).toMatchObject({ state: "DRAFT", publishWhenApproved: true });
+    expect(audit.entries.at(-1)).toMatchObject({ action: "chairs.publish_waiting" });
+    // Anything else missing is still refused at once.
+    await chairs.replaceHours(draft.id, []);
+    await expect(service.publish(owner, draft.id)).rejects.toMatchObject({ code: "CHAIR_NOT_READY", details: { missing: ["APPROVED_ADDRESS", "HOURS"] } });
+
     await practicesService.reviewLocation(admin, locationId, "APPROVED", null);
-    expect((await service.publish(owner, chair.id)).chair.listing.state).toBe("PUBLISHED");
-    expect(audit.entries.at(-1)).toMatchObject({ action: "chairs.published" });
+    expect((await chairs.findById(chair.id))?.listing).toMatchObject({ state: "PUBLISHED", publishWhenApproved: false });
+    expect((await chairs.findById(draft.id))?.listing.state).toBe("DRAFT");
+    expect(notify.sent.filter((item) => item.userId === OWNER_ID)).toEqual([
+      expect.objectContaining({ type: "CHAIRS_PUBLISHED", data: { count: 1, address: "Κηφισίας 10, Μαρούσι" } }),
+      expect.objectContaining({ type: "CHAIRS_READY_TO_PUBLISH", data: { count: 1, address: "Κηφισίας 10, Μαρούσι" } }),
+    ]);
+    expect(audit.entries.some((entry) => entry.action === "chairs.published" && entry.entityId === chair.id)).toBe(true);
+  });
+
+  it("cancels a publication waiting for the address", async () => {
+    const locationId = await clinicAddress(false);
+    const { chair } = await service.create(owner, locationId, chairInput);
+    await service.publish(owner, chair.id);
+    expect((await service.unpublish(owner, chair.id)).chair.listing).toMatchObject({ state: "DRAFT", publishWhenApproved: false });
   });
 
   it("refuses contact details when creating or editing", async () => {

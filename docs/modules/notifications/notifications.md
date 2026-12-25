@@ -14,15 +14,16 @@ The bell for dentists and staff, with an email outbox ready for later.
 | Type | Who | When |
 |---|---|---|
 | LICENCE_APPROVED / LICENCE_REJECTED | the professional | licence reviewed |
-| USERNAME_APPROVED / USERNAME_REJECTED | the user | username reviewed |
+| USERNAME_APPROVED / USERNAME_REJECTED | the user | username reviewed (no longer sent since 25 Dec 2026: usernames need no approval; kept for older notifications) |
 | LOCATION_APPROVED / LOCATION_REJECTED | the clinic's owners | address reviewed |
 | CHAIR_TAKEN_DOWN / CHAIR_REACTIVATED | the clinic's owners | listing deactivated or reactivated by staff |
+| CHAIRS_PUBLISHED / CHAIRS_READY_TO_PUBLISH | the clinic's owners | address approved: chairs published automatically / chairs still to publish (`data.count`, `data.address`) |
 | RENTAL_REQUESTED, RENTAL_WITHDRAWN | owners | a dentist asks for, or withdraws a request for, a chair |
 | RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED | the renter | the owner decides; overlapping requests declined automatically |
 | RENTAL_CANCELLED | the other side | an accepted rental is cancelled (`data.by` HOST or RENTER) |
 | RENTAL_REVIEWED | the other side | a rating was left (the stars stay hidden until the reader rates too) |
 | RENTAL_BLOCKED | the person cancelling | the 3rd cancellation in 90 days |
-| ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED | staff with `verification.review` | something waits for a check |
+| ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED (ADMIN_USERNAME_REQUESTED: no longer sent) | staff with `verification.review` | something waits for a check |
 
 ## API (signed in, own notifications only)
 

@@ -5,7 +5,7 @@ import { PrismaRentalsRepository } from "./repositories/rentals.repository";
 import { PrismaReviewsRepository } from "./repositories/reviews.repository";
 import { PrismaCommissionRepository } from "./repositories/commission.repository";
 import { CommissionService } from "./services/commission.service";
-import { getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationUsageCheck } from "@/modules/practices";
+import { getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck } from "@/modules/practices";
 import { notificationsService } from "@/modules/notifications";
 import { ChairsService } from "./services/chairs.service";
 import { RentalsService } from "./services/rentals.service";
@@ -41,3 +41,6 @@ export const chairsService = new ChairsService({
 // Waiting or current rentals at an address block deactivating or deleting it (practices asks; rent-a-chair answers).
 registerLocationUsageCheck(async (locationId, db) => ((await rentalsService.hasActiveAtLocation(locationId, db)) ? ["CHAIR_RENTALS"] : []));
 
+
+// When staff approve an address, the chairs whose owner already pressed Publish go live (practices calls; rent-a-chair acts).
+registerLocationApprovedHandler((locationId, context, db) => chairsService.publishAfterAddressApproval(locationId, context, db));

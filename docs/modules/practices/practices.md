@@ -41,11 +41,14 @@ step A (19 Dec 2026). Chairs are in [chairs.md](../rent-a-chair/chairs.md); open
 | POST | `/api/v1/clinics/{id}/deactivate` · `/reactivate` | owner (reactivate: verified) |
 | GET | `/api/v1/locations/reviews?state=` | `verification.review` |
 | PATCH | `/api/v1/locations/{id}/review` | `verification.review`: `APPROVED`, or `REJECTED` with `reason` |
+| PUT | `/api/v1/locations/{id}/pin` | owner (verified): place the map point |
+| POST | `/api/v1/locations/{id}/pin/locate` | owner (verified): find the address on the map again |
+| POST | `/api/v1/locations/locate` | verified dentist: find a typed address on the map before saving |
 
 ## Not built yet (next steps)
 
 - Opening hours and services per location; scheduling and appointments.
-- Map point, administrative areas and markets as reference tables; the address is free text for now.
+- Administrative areas and markets as reference tables; the address is free text for now (the map point exists since 25 Dec 2026).
 - Evidence documents for premises authority (needs file storage).
 - More team roles (practice manager etc.) and admin tools to hide a clinic.
 
@@ -63,6 +66,7 @@ Needed for patient appointments later. The clinic owner keeps them; changing the
 **Services** – `GET|PUT /api/v1/locations/{id}/services`, catalogue `GET /api/v1/service-catalog`
 - Each is a catalogue code (CHECKUP, CLEANING, FILLING, ROOT_CANAL, EXTRACTION, WISDOM_TOOTH, IMPLANT, CROWN, DENTURES, WHITENING, PERIODONTAL, ORTHODONTIC_CONSULT, PEDIATRIC, XRAY, EMERGENCY) or a custom name (2–80 characters).
 - Duration 5–480 minutes in 5-minute steps; optional price "from" in cents. At most 40, kept in the order given; no duplicates.
+- `priceVisibility` (25 Dec 2026): who sees the price in Find a dentist – `PUBLIC` (everyone, default), `SIGNED_IN` (signed-in users only) or `HIDDEN` (nobody; "price at the practice").
 - 400 `LOCATION_SERVICES_INVALID` with `details.reason` (TOO_MANY, NAME, DUPLICATE, DURATION, PRICE) and `details.index`.
 - Audit: `locations.hours_updated`, `locations.services_updated`.
 
@@ -70,3 +74,16 @@ Needed for patient appointments later. The clinic owner keeps them; changing the
 
 - (Superseded on 22 Dec 2026 by the separate chair rental hours above.) Hourly chair rentals are accepted only inside the address's opening hours, once it has them (400 `RENTAL_PERIOD`, reason OUTSIDE_HOURS). Day and month rentals are not limited. Find a chair shows the opening hours.
 - Each dentist's own hours were tried and withdrawn on 21 Dec 2026 to keep things simple: only the clinic's opening hours exist (migration `20261222120000_remove_dentist_hours` drops the table).
+
+## Map point of an address (25 Dec 2026)
+
+For [Find a dentist](../directory/directory.md). Columns `latitude`, `longitude`, `pinSource` (AUTO or OWNER) on `locations`; all three empty or all set (database check).
+
+- **In the address form** (new clinic, new branch, edit): while the dentist types, the website asks `POST /api/v1/locations/locate` (verified dentists) and shows the pin on a map; the dentist clicks the map to move it and the point is saved **with** the address (`pin` in the address body: source AUTO, or OWNER when moved). The details tab only shows it.
+- Without `pin` (e.g. the lookup failed, or another app), a new or moved address is looked up on OpenStreetMap (Nominatim) **after** it is saved, outside its transaction: a slow or failed lookup never blocks the save. The point is stored only if the address did not change meanwhile and nobody placed one (`savePinIfUnchanged`).
+- `GEOCODER=nominatim|off` (default: off in tests, nominatim otherwise), `GEOCODER_URL`, `GEOCODER_CONTACT` (sent in the User-Agent as Nominatim's policy asks). At most one request a second; full address, then free text, then the postal code.
+- The owner can move the point on the map (`PUT /locations/{id}/pin`, source OWNER), e.g. to the entrance. An automatic lookup never replaces it; changing the address clears it so the new address is looked up.
+- `POST /locations/{id}/pin/locate` looks the address up again on request (replaces an OWNER point); 422 `LOCATION_NOT_FOUND_ON_MAP` when not found.
+- Points must be inside Greece (400 `LOCATION_PIN_INVALID`) and are rounded to 5 decimals (about 1 m).
+- Moving the point does not send the address back to review. Audit: `locations.pin_set` with the source.
+- Stored as two numbers rather than PostGIS `geography`: the directory searches by municipality and postal code, not distance. PostGIS can be added when "near me" arrives.

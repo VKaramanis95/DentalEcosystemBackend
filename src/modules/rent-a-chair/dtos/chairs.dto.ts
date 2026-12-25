@@ -143,6 +143,8 @@ export const ChairResponse = z.object({
   hours: WeekResponse,
   /** What is missing before it can be published: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE. */
   missingToPublish: z.array(z.string()),
+  /** The owner pressed Publish while the address waits for review: it is published when staff approve the address. */
+  publishWhenApproved: z.boolean(),
   /** Published but not yet checked by staff since the last change. */
   needsCheck: z.boolean(),
   submittedAt: z.iso.datetime().nullable(),
@@ -215,6 +217,7 @@ export function toChairResponse(chair: ChairRecord, location: LocationSummary): 
     rates: rates.map(toRateResponse),
     hours: toWeekResponse(chair.hours),
     missingToPublish: listing.missingToPublish(location.reviewState === "APPROVED", rates, chair.hours),
+    publishWhenApproved: listing.publishWhenApproved,
     needsCheck: listing.needsCheck,
     submittedAt: iso(listing.submittedAt),
     reviewedAt: iso(listing.reviewedAt),

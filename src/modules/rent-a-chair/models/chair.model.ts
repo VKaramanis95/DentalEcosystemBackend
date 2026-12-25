@@ -103,6 +103,8 @@ export interface ChairListingProps extends ChairContent {
   reviewedById: string | null;
   rejectionReason: string | null;
   publishedAt: Date | null;
+  /** Publish requested while the address waited for review; done when staff approve the address (25 Dec 2026). */
+  publishWhenApproved: boolean;
 }
 
 export type ChairTextField = "description" | "conditions" | "exclusions";
@@ -236,11 +238,13 @@ export class ChairListing {
       reviewedById: null,
       rejectionReason: null,
       publishedAt: null,
+      publishWhenApproved: false,
     };
   }
 
   get id(): string { return this.props.id; }
   get state(): ChairListingState { return this.props.state; }
+  get publishWhenApproved(): boolean { return this.props.publishWhenApproved; }
   get description(): string { return this.props.description; }
   get conditions(): string { return this.props.conditions; }
   get exclusions(): string { return this.props.exclusions; }
@@ -287,18 +291,31 @@ export class ChairListing {
     return missing;
   }
 
-  /** Publishes a draft, unpublished (or old pending) listing at once; staff check it afterwards. Not after a staff deactivation. */
-  publish(now: Date, addressApproved: boolean, rates: readonly ChairRateInput[], hours: readonly OpeningDay[]): void {
+  /**
+   * Publishes a draft, unpublished (or old pending) listing at once; staff check it afterwards. Not after a staff deactivation.
+   * When only the address's approval is missing, the request is kept and the chair is published as soon as staff
+   * approve the address (25 Dec 2026): returns "WAITING_FOR_ADDRESS" then.
+   */
+  publish(now: Date, addressApproved: boolean, rates: readonly ChairRateInput[], hours: readonly OpeningDay[]): "PUBLISHED" | "WAITING_FOR_ADDRESS" {
     if (this.props.state === "REJECTED") throw new ChairDeactivatedError();
     if (this.props.state === "PUBLISHED") throw new ChairListingStateError(this.props.state, "published again");
     const missing = this.missingToPublish(addressApproved, rates, hours);
-    if (missing.length) throw new ChairNotReadyError(missing);
+    if (missing.some((item) => item !== "APPROVED_ADDRESS")) throw new ChairNotReadyError(missing);
     assertNoContactDetails(this.props);
-    Object.assign(this.props, { state: "PUBLISHED", submittedAt: now, publishedAt: now, reviewedAt: null, reviewedById: null, rejectionReason: null });
+    if (missing.length) {
+      this.props.publishWhenApproved = true;
+      return "WAITING_FOR_ADDRESS";
+    }
+    Object.assign(this.props, { state: "PUBLISHED", submittedAt: now, publishedAt: now, reviewedAt: null, reviewedById: null, rejectionReason: null, publishWhenApproved: false });
+    return "PUBLISHED";
   }
 
-  /** The owner takes a published or pending listing down. */
+  /** The owner takes a published or pending listing down, or cancels a publication waiting for the address's approval. */
   unpublish(): void {
+    if (this.props.publishWhenApproved && this.props.state !== "PUBLISHED") {
+      this.props.publishWhenApproved = false;
+      return;
+    }
     if (this.props.state !== "PUBLISHED" && this.props.state !== "PENDING_REVIEW") throw new ChairListingStateError(this.props.state, "unpublished");
     this.props.state = "UNPUBLISHED";
   }

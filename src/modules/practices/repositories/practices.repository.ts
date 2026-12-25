@@ -53,6 +53,13 @@ export interface PracticesRepository {
   addLocation(organizationId: string, values: NewLocationValues, ownerId: string, now: Date, db?: DbClient): Promise<Location>;
   findLocation(id: string, db?: DbClient): Promise<Location | null>;
   saveLocation(location: Location, db?: DbClient): Promise<void>;
+  /** Stores a point found from the address, unless the address changed or a point was placed meanwhile. */
+  savePinIfUnchanged(
+    id: string,
+    address: Pick<LocationProps, "addressLine1" | "postalCode" | "municipality">,
+    pin: { latitude: number; longitude: number; source: "AUTO" | "OWNER" },
+    db?: DbClient,
+  ): Promise<boolean>;
   /** Every address of the clinic, oldest first. */
   listOrganizationLocations(organizationId: string, db?: DbClient): Promise<Location[]>;
   /** How many chairs are listed at the address. */
@@ -79,6 +86,9 @@ const LOCATION_SELECT = {
   timezone: true,
   phone: true,
   chairCount: true,
+  latitude: true,
+  longitude: true,
+  pinSource: true,
   active: true,
   deactivatedAt: true,
   reviewState: true,
@@ -106,10 +116,11 @@ const LINK_SELECT = {
 const ORG_SUMMARY_SELECT = { id: true, publicName: true, legalName: true } as const;
 const PERSON_SELECT = { id: true, firstName: true, lastName: true, name: true, email: true } as const;
 
-type LocationRow = Omit<LocationProps, "reviewState"> & { reviewState: string };
+type LocationRow = Omit<LocationProps, "reviewState" | "pinSource"> & { reviewState: string; pinSource: string | null };
 type LinkRow = Omit<PracticeLinkProps, "source" | "approvalState"> & { source: string; approvalState: string };
 
-const toLocation = (row: LocationRow): Location => Location.fromPersistence({ ...row, reviewState: row.reviewState as LocationProps["reviewState"] });
+const toLocation = (row: LocationRow): Location =>
+  Location.fromPersistence({ ...row, reviewState: row.reviewState as LocationProps["reviewState"], pinSource: row.pinSource as LocationProps["pinSource"] });
 const toLink = (row: LinkRow): PracticeLink =>
   PracticeLink.fromPersistence({
     ...row,
@@ -185,6 +196,19 @@ export class PrismaPracticesRepository implements PracticesRepository {
   async saveLocation(location: Location, db: DbClient = prisma): Promise<void> {
     const { id, organizationId: _organizationId, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = location.toSnapshot();
     await db.location.update({ where: { id }, data });
+  }
+
+  async savePinIfUnchanged(
+    id: string,
+    address: Pick<LocationProps, "addressLine1" | "postalCode" | "municipality">,
+    pin: { latitude: number; longitude: number; source: "AUTO" | "OWNER" },
+    db: DbClient = prisma,
+  ): Promise<boolean> {
+    const { count } = await db.location.updateMany({
+      where: { id, pinSource: null, addressLine1: address.addressLine1, postalCode: address.postalCode, municipality: address.municipality },
+      data: { latitude: pin.latitude, longitude: pin.longitude, pinSource: pin.source },
+    });
+    return count === 1;
   }
 
   async listOrganizationLocations(organizationId: string, db: DbClient = prisma): Promise<Location[]> {

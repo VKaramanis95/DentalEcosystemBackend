@@ -37,7 +37,7 @@ describe("username and find a chair flow", () => {
     await prisma.$disconnect();
   });
 
-  it("owner username approval → chair published → another dentist finds it by area, without the address", async () => {
+  it("owner username → chair published → another dentist finds it by area, without the address", async () => {
     const ownerId = await createUser("hostowner", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const searcherId = await createUser("searcher", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
     const adminId = await createUser("admin", {});
@@ -48,7 +48,6 @@ describe("username and find a chair flow", () => {
     await expect(usernamesService.request(await load(ownerId), `${tag}.hostowner`)).rejects.toMatchObject({ code: "USERNAME_INVALID" });
     await usernamesService.request(await load(ownerId), `${tag}_chairs`);
     await expect(usernamesService.request(await load(searcherId), `${tag.toUpperCase()}_CHAIRS`)).rejects.toMatchObject({ code: "USERNAME_TAKEN" });
-    await usernamesService.review(await load(adminId), ownerId, "APPROVED", null);
 
     const { location } = await practicesService.createClinic(await load(ownerId), {
       publicName: "Hidden Clinic", location: { addressLine1: "Μυστική 1", postalCode: "185 31", municipality: "Πειραιάς", chairCount: 2 },

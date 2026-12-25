@@ -34,30 +34,24 @@ describe("username rules", () => {
 });
 
 describe("PublicUsername", () => {
-  it("is pending until staff approve it, then becomes the public name", () => {
+  it("is public at once, with no staff approval", () => {
     const record = PublicUsername.request("u1", " smile_doc ", NOW);
-    expect(record.toSnapshot()).toMatchObject({ username: "smile_doc", normalized: "smile_doc", state: "PENDING", approvedUsername: null });
-    record.review("APPROVED", "admin", NOW);
-    expect(record.toSnapshot()).toMatchObject({ state: "APPROVED", approvedUsername: "smile_doc", approvedNormalized: "smile_doc" });
+    expect(record.toSnapshot()).toMatchObject({ username: "smile_doc", normalized: "smile_doc", state: "APPROVED", approvedUsername: "smile_doc", approvedNormalized: "smile_doc" });
   });
 
-  it("keeps the approved name visible while a change waits, and after a rejection", () => {
+  it("changes at once; the same name changes nothing", () => {
     const record = PublicUsername.request("u1", "smile_doc", NOW);
-    record.review("APPROVED", "admin", NOW);
-    expect(record.change("chair.host", LATER)).toBe(true);
-    expect(record).toMatchObject({ state: "PENDING", username: "chair.host", approvedUsername: "smile_doc" });
-    expect(() => record.review("REJECTED", "admin", LATER, " ")).toThrow(expect.objectContaining({ code: "REJECTION_REASON_REQUIRED" }));
-    record.review("REJECTED", "admin", LATER, "Too close to a brand");
-    expect(record).toMatchObject({ state: "REJECTED", approvedUsername: "smile_doc", rejectionReason: "Too close to a brand" });
-    expect(() => record.review("APPROVED", "admin", LATER)).toThrow(expect.objectContaining({ code: "USERNAME_NOT_PENDING" }));
-  });
-
-  it("does nothing for the same name, and going back to the approved name needs no review", () => {
-    const record = PublicUsername.request("u1", "smile_doc", NOW);
-    record.review("APPROVED", "admin", NOW);
     expect(record.change("smile_doc", LATER)).toBe(false);
-    record.change("other_name", LATER);
-    expect(record.change("smile_doc", LATER)).toBe(true);
-    expect(record.state).toBe("APPROVED");
+    expect(record.change("Chair.Host", LATER)).toBe(true);
+    expect(record.toSnapshot()).toMatchObject({ state: "APPROVED", username: "Chair.Host", normalized: "chair.host", approvedUsername: "Chair.Host", approvedNormalized: "chair.host" });
+  });
+
+  it("settles a name left waiting from before: the next change makes it public", () => {
+    const record = PublicUsername.fromPersistence({
+      ...PublicUsername.request("u1", "old_name", NOW).toSnapshot(),
+      username: "new_name", normalized: "new_name", state: "REJECTED", rejectionReason: "x",
+    });
+    expect(record.change("new_name", LATER)).toBe(true);
+    expect(record).toMatchObject({ state: "APPROVED", approvedUsername: "new_name", rejectionReason: null });
   });
 });

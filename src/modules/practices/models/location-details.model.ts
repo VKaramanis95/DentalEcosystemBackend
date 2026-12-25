@@ -145,11 +145,28 @@ export const MAX_SERVICE_PRICE_MINOR = 1_000_000;
 export const CUSTOM_NAME_MIN = 2;
 export const CUSTOM_NAME_MAX = 80;
 
+/**
+ * Who sees a service's price in "Find a dentist" (25 Dec 2026), chosen by the dentist per service:
+ * everyone, signed-in users only, or nobody (the patient asks at the practice).
+ */
+export const PRICE_VISIBILITIES = ["PUBLIC", "SIGNED_IN", "HIDDEN"] as const;
+export type PriceVisibility = (typeof PRICE_VISIBILITIES)[number];
+
 export interface LocationServiceInput {
   code: ServiceCode | null;
   customName: string | null;
   durationMinutes: number;
   priceFromMinor: number | null;
+  priceVisibility: PriceVisibility;
+}
+
+/** How the directory shows a price to a visitor: the amount, "sign in to see it", or "ask at the practice". */
+export type PriceAccess = { access: "VISIBLE"; priceFromMinor: number } | { access: "SIGN_IN" } | { access: "ON_REQUEST" };
+
+export function priceFor(service: Pick<LocationServiceInput, "priceFromMinor" | "priceVisibility">, signedIn: boolean): PriceAccess {
+  if (service.priceFromMinor === null || service.priceVisibility === "HIDDEN") return { access: "ON_REQUEST" };
+  if (service.priceVisibility === "SIGNED_IN" && !signedIn) return { access: "SIGN_IN" };
+  return { access: "VISIBLE", priceFromMinor: service.priceFromMinor };
 }
 
 export interface LocationServiceItem extends LocationServiceInput {
@@ -185,6 +202,6 @@ export function normalizeServices(items: LocationServiceInput[]): LocationServic
     }
     const price = item.priceFromMinor;
     if (price !== null && (!Number.isInteger(price) || price < 0 || price > MAX_SERVICE_PRICE_MINOR)) throw new LocationServicesError("PRICE", index);
-    return { code: item.code, customName: item.code ? null : customName, durationMinutes: minutes, priceFromMinor: price };
+    return { code: item.code, customName: item.code ? null : customName, durationMinutes: minutes, priceFromMinor: price, priceVisibility: item.priceVisibility };
   });
 }

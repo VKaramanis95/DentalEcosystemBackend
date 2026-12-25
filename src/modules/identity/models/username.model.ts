@@ -1,19 +1,18 @@
-import { UsernameInvalidError, UsernameNotPendingError, UsernameRejectionReasonRequiredError } from "../errors/usernames.errors";
+import { UsernameInvalidError } from "../errors/usernames.errors";
 
 /**
  * Public username (decided 19 Dec 2026, following the specification's privacy rule):
  * individual professionals appear in Marketplace and Rent a Chair under a username, never their private name.
- * Staff approve each new or changed username; the previously approved one stays visible meanwhile.
+ * Since 25 Dec 2026 a username is chosen at sign-up and applies at once: no staff approval, it only has to be free
+ * (unique, case-insensitive) and follow the rules below. Rows still PENDING or REJECTED from before were settled by a migration.
  * No database, HTTP or other-area access here (AGENTS.md section 2).
  */
 
 export const USERNAME_STATES = ["PENDING", "APPROVED", "REJECTED"] as const;
 export type UsernameState = (typeof USERNAME_STATES)[number];
-export type UsernameDecision = "APPROVED" | "REJECTED";
 
 export const MIN_USERNAME_LENGTH = 3;
 export const MAX_USERNAME_LENGTH = 30;
-export const MAX_USERNAME_REASON_LENGTH = 500;
 
 /** Why a username is refused; the website shows a matching message. */
 export const USERNAME_PROBLEMS = ["LENGTH", "CHARACTERS", "START", "SEPARATORS", "RESERVED", "CONTACT", "REAL_NAME"] as const;
@@ -81,19 +80,21 @@ export class PublicUsername {
     return new PublicUsername({ ...props });
   }
 
-  /** A first request. */
+  /** A first username; public at once. */
   static request(userId: string, username: string, now: Date): PublicUsername {
+    const clean = username.trim();
+    const normalized = normalizeUsername(username);
     return new PublicUsername({
       userId,
-      username: username.trim(),
-      normalized: normalizeUsername(username),
-      state: "PENDING",
+      username: clean,
+      normalized,
+      state: "APPROVED",
       submittedAt: now,
       reviewedAt: null,
       reviewedById: null,
       rejectionReason: null,
-      approvedUsername: null,
-      approvedNormalized: null,
+      approvedUsername: clean,
+      approvedNormalized: normalized,
     });
   }
 
@@ -104,37 +105,26 @@ export class PublicUsername {
   get submittedAt(): Date { return this.props.submittedAt; }
   get reviewedAt(): Date | null { return this.props.reviewedAt; }
   get rejectionReason(): string | null { return this.props.rejectionReason; }
-  /** What others see; null until a username has been approved. */
+  /** What others see (the same as `username` since usernames apply at once). */
   get approvedUsername(): string | null { return this.props.approvedUsername; }
 
-  /**
-   * Asks for a new name. Returns false when nothing changes (same as the pending or approved one).
-   * Going back to the approved name cancels a pending change without a new review.
-   */
+  /** Changes the name; public at once. Returns false when nothing changes. */
   change(username: string, now: Date): boolean {
     const normalized = normalizeUsername(username);
     const clean = username.trim();
-    if (normalized === this.props.normalized && clean === this.props.username) return false;
-    if (normalized === this.props.approvedNormalized && clean === this.props.approvedUsername) {
-      Object.assign(this.props, { username: clean, normalized, state: "APPROVED", rejectionReason: null });
-      return true;
-    }
-    Object.assign(this.props, { username: clean, normalized, state: "PENDING", submittedAt: now, reviewedAt: null, reviewedById: null, rejectionReason: null });
-    return true;
-  }
-
-  /** Staff decision on the pending name. Approval makes it the public one; a rejection keeps the old public name. */
-  review(decision: UsernameDecision, reviewerId: string, now: Date, reason?: string | null): void {
-    if (this.props.state !== "PENDING") throw new UsernameNotPendingError();
-    const cleanReason = reason?.trim() ?? "";
-    if (decision === "REJECTED" && !cleanReason) throw new UsernameRejectionReasonRequiredError();
+    if (normalized === this.props.normalized && clean === this.props.username && this.props.state === "APPROVED") return false;
     Object.assign(this.props, {
-      state: decision,
-      reviewedAt: now,
-      reviewedById: reviewerId,
-      rejectionReason: decision === "REJECTED" ? cleanReason : null,
-      ...(decision === "APPROVED" ? { approvedUsername: this.props.username, approvedNormalized: this.props.normalized } : {}),
+      username: clean,
+      normalized,
+      state: "APPROVED",
+      submittedAt: now,
+      reviewedAt: null,
+      reviewedById: null,
+      rejectionReason: null,
+      approvedUsername: clean,
+      approvedNormalized: normalized,
     });
+    return true;
   }
 
   toSnapshot(): PublicUsernameProps {

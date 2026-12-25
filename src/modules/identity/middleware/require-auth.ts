@@ -57,3 +57,16 @@ export async function requireAuth(req: NextApiRequest, options: RequireAuthOptio
   }
   return { session, user };
 }
+
+/**
+ * For public pages that show more to signed-in visitors (e.g. prices in "Find a dentist"):
+ * the signed-in user with full access, or null for anyone else. Never throws for a missing or ended session.
+ */
+export async function optionalAuth(req: NextApiRequest): Promise<User | null> {
+  try {
+    return (await requireAuth(req)).user;
+  } catch (error: unknown) {
+    if (error instanceof UnauthorizedError || error instanceof LimitedAccessError) return null;
+    throw error;
+  }
+}

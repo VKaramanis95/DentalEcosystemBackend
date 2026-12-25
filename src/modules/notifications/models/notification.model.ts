@@ -13,6 +13,10 @@ export const NOTIFICATION_TYPES = {
   LOCATION_REJECTED: { email: true },
   CHAIR_TAKEN_DOWN: { email: true },
   CHAIR_REACTIVATED: { email: false },
+  /** The address was approved and the chairs waiting for it were published (data.count, data.address). */
+  CHAIRS_PUBLISHED: { email: true },
+  /** The address was approved; chairs still to publish, e.g. drafts or something missing (data.count, data.address). */
+  CHAIRS_READY_TO_PUBLISH: { email: true },
   // Chair rentals
   RENTAL_REQUESTED: { email: true },
   RENTAL_ACCEPTED: { email: true },

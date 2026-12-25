@@ -64,18 +64,18 @@ describe("opening hours rules", () => {
 });
 
 describe("services rules", () => {
-  const custom = (customName: string, durationMinutes = 30): LocationServiceInput => ({ code: null, customName, durationMinutes, priceFromMinor: null });
+  const custom = (customName: string, durationMinutes = 30): LocationServiceInput => ({ code: null, customName, durationMinutes, priceFromMinor: null, priceVisibility: "PUBLIC" });
 
   it("accepts catalogue and custom services and tidies names", () => {
-    expect(normalizeServices([{ code: "CLEANING", customName: "ignored", durationMinutes: 45, priceFromMinor: 4000 }, custom("  Ναρθηκας   νυκτός ")])).toEqual([
-      { code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000 },
-      { code: null, customName: "Ναρθηκας νυκτός", durationMinutes: 30, priceFromMinor: null },
+    expect(normalizeServices([{ code: "CLEANING", customName: "ignored", durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" }, custom("  Ναρθηκας   νυκτός ")])).toEqual([
+      { code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" },
+      { code: null, customName: "Ναρθηκας νυκτός", durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" },
     ]);
   });
 
   it.each([
     [[custom("A")], "NAME", 0],
-    [[{ code: "IMPLANT", customName: null, durationMinutes: 90, priceFromMinor: null }, { code: "IMPLANT", customName: null, durationMinutes: 60, priceFromMinor: null }], "DUPLICATE", 1],
+    [[{ code: "IMPLANT", customName: null, durationMinutes: 90, priceFromMinor: null, priceVisibility: "PUBLIC" }, { code: "IMPLANT", customName: null, durationMinutes: 60, priceFromMinor: null, priceVisibility: "PUBLIC" }], "DUPLICATE", 1],
     [[custom("Ναρθηκας"), custom("ναρθηκας")], "DUPLICATE", 1],
     [[custom("Ναρθηκας", 7)], "DURATION", 0],
     [[custom("Ναρθηκας", 500)], "DURATION", 0],
@@ -115,7 +115,7 @@ describe("LocationDetailsService", () => {
     expect((await service.getOpeningHours(owner, location.id)).days).toHaveLength(1);
     expect(audit.entries.at(-1)).toMatchObject({ action: "locations.hours_updated", metadata: { openDays: 1 } });
 
-    const saved = await service.setServices(owner, location.id, [{ code: "FILLING", customName: null, durationMinutes: 45, priceFromMinor: 5000 }]);
+    const saved = await service.setServices(owner, location.id, [{ code: "FILLING", customName: null, durationMinutes: 45, priceFromMinor: 5000, priceVisibility: "PUBLIC" }]);
     expect(saved[0]).toMatchObject({ code: "FILLING", durationMinutes: 45, priceFromMinor: 5000, currency: "EUR" });
     expect(audit.entries.at(-1)).toMatchObject({ action: "locations.services_updated", metadata: { services: 1 } });
     expect((await practices.getOwnedLocation(owner.id, location.id)).reviewState).toBe("PENDING");

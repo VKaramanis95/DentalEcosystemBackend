@@ -1,6 +1,6 @@
 # Dental Ecosystem backend
 
-The five modules ship as one Next.js application. Each owns its writes and exposes an explicit named API in index.ts. Internal files import siblings directly. Each container.ts wires services to their repositories, the transaction runner and audit recorder.
+The modules ship as one Next.js application. Each owns its writes and exposes an explicit named API in index.ts. Internal files import siblings directly. Each container.ts wires services to their repositories, the transaction runner and audit recorder.
 
 ## Allowed imports
 
@@ -8,7 +8,11 @@ An arrow means the caller may import the target. An absent edge forbids the depe
 
 ```mermaid
 flowchart TD
-  C[Composition] --> R[Rent a chair]
+  C[Composition] --> D[Directory]
+  C --> R[Rent a chair]
+  D --> P
+  D --> F
+  D --> I
   C --> P[Practices]
   C --> V[Verification]
   C --> F[Profiles]
@@ -36,6 +40,7 @@ Each business entry point exports its HTTP controllers and the schemas and const
 | [Profiles](modules/profiles/dentist-profiles.md) | dentistProfilesService reads and saves dentist profiles using the authenticated identity. |
 | [Practices](modules/practices/practices.md) | Organizations, membership, locations, premises approval and practice requests. getOwnedLocation, isLocationOwner, getLocationSummary and assertVerifiedDentist provide access checks and plain data. LocationSummary and PremisesReviewState describe read contracts. The Location class stays private. |
 | [Rent a chair](modules/rent-a-chair/chairs.md) | chairsService handles resources, listings, facilities, price versions, publication, staff review and search. Ownership checks use the practices API. |
+| [Directory](modules/directory/directory.md) | "Find a dentist": public search and profiles (read only). Uses identity's optionalAuth (signed-in visitors see more prices), practices' priceFor and catalogue, profiles' specialties and languages. |
 | [Notifications](modules/notifications/notifications.md) | The bell for dentists and staff (no dependencies; other modules call its Notifier inside their transaction) and an email outbox for later. |
 
 Platform exposes shared files for database access, transactions, audit actions and recording, environment, validation, pagination, errors, request metadata, mail, logging, CORS and HTTP handling. Authentication middleware belongs to identity. Keep rules for one record on the model and workflows in services. Avoid speculative modules and events.
@@ -53,6 +58,7 @@ Only the owner writes its business tables. When a workflow needs another owner t
 | Chairs | searchPublished, findPublished | Check premises, organization and owner eligibility and project approved public usernames. |
 | Chairs | listForReview | Supply location and owner context for staff. |
 | Licences | listForReview | Show applicant identity to reviewers. |
+| Directory | search, findDentist, areas | Public projection of verified dentists: profile, clinic public name, approved active addresses with map point, patient hours and services. Never email, phones, legal name, chairs or rentals. |
 | Practices | listLocationsForReview, listRequestsForOwner | Supply identity details for authorized staff or owners. |
 
 Keep existing filters, projections, ordering and pagination. Separate infrastructure exceptions cover Better Auth's Prisma adapter, database cascades on account deletion, audit records in the caller's transaction and integration test setup, assertions and cleanup. Unit tests and fixtures can exercise internals. The practices fixture uses the private container to run service workflows without exposing model instances to business modules.

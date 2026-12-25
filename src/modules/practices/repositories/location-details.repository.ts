@@ -1,6 +1,6 @@
 import { prisma } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
-import type { LocationServiceInput, LocationServiceItem, OpeningDay, ServiceCode } from "../models/location-details.model";
+import type { LocationServiceInput, LocationServiceItem, OpeningDay, PriceVisibility, ServiceCode } from "../models/location-details.model";
 
 /** The patient hours and the services of an address; each is replaced as a whole. */
 export interface LocationDetailsRepository {
@@ -41,6 +41,7 @@ export class PrismaLocationDetailsRepository implements LocationDetailsRepositor
       customName: row.customName,
       durationMinutes: row.durationMinutes,
       priceFromMinor: row.priceFromMinor,
+      priceVisibility: row.priceVisibility as PriceVisibility,
       currency: "EUR",
     }));
   }

@@ -17,6 +17,16 @@ describe("parseEnv", () => {
     expect(env.REQUIRE_EMAIL_VERIFICATION).toBe("false");
   });
 
+  it("treats empty lines in .env as not set, so the defaults apply", () => {
+    const env = parseEnv({ ...valid, GEOCODER: "", GEOCODER_CONTACT: "  ", API_DOCS_ENABLED: "", NOTIFICATION_EMAILS: "" });
+    expect(env.GEOCODER).toBeUndefined();
+    expect(env.GEOCODER_CONTACT).toBeUndefined();
+    expect(env.API_DOCS_ENABLED).toBeUndefined();
+    expect(env.NOTIFICATION_EMAILS).toBe("false");
+    expect(parseEnv({ ...valid, GEOCODER: "off" }).GEOCODER).toBe("off");
+    expect(() => parseEnv({ ...valid, GEOCODER: "google" })).toThrow(/GEOCODER/);
+  });
+
   it("rejects a short auth secret", () => {
     expect(() => parseEnv({ ...valid, BETTER_AUTH_SECRET: "short" })).toThrow(/BETTER_AUTH_SECRET/);
   });

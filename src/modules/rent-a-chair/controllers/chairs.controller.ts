@@ -75,7 +75,8 @@ export const setChairHours: RouteHandler = async (req, res) => {
 export const publishChair: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
-  sendData(res, 200, toOwnedChairResponse(await chairsService.publish(user, id, metaFromNodeRequest(req))));
+  const { waitingForAddress, ...owned } = await chairsService.publish(user, id, metaFromNodeRequest(req));
+  sendData(res, 200, toOwnedChairResponse(owned), { waitingForAddress });
 };
 
 /** POST /api/v1/chairs/{id}/unpublish → 200 */

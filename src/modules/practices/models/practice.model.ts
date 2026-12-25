@@ -1,5 +1,6 @@
 import {
   LocationNotPendingError,
+  LocationPinInvalidError,
   PremisesRejectionReasonRequiredError,
 } from "../errors/practices.errors";
 
@@ -32,6 +33,29 @@ export const PREMISES_REVIEW_STATES = ["PENDING", "APPROVED", "REJECTED"] as con
 export type PremisesReviewState = (typeof PREMISES_REVIEW_STATES)[number];
 export type PremisesDecision = Exclude<PremisesReviewState, "PENDING">;
 
+/** Where a map point came from: found from the address, or placed by the owner (25 Dec 2026). */
+export const PIN_SOURCES = ["AUTO", "OWNER"] as const;
+export type PinSource = (typeof PIN_SOURCES)[number];
+
+/** Greece with its islands, with a small margin: a map point outside it is a mistake. */
+export const GREECE_BOUNDS = { minLatitude: 34.5, maxLatitude: 41.9, minLongitude: 19.2, maxLongitude: 29.8 } as const;
+
+export interface MapPoint {
+  latitude: number;
+  longitude: number;
+}
+
+export function isInsideGreece({ latitude, longitude }: MapPoint): boolean {
+  return (
+    Number.isFinite(latitude) && Number.isFinite(longitude) &&
+    latitude >= GREECE_BOUNDS.minLatitude && latitude <= GREECE_BOUNDS.maxLatitude &&
+    longitude >= GREECE_BOUNDS.minLongitude && longitude <= GREECE_BOUNDS.maxLongitude
+  );
+}
+
+/** About 1 m: enough for a door, and no false precision. */
+const roundCoordinate = (value: number): number => Math.round(value * 1e5) / 1e5;
+
 export const PRACTICE_SOURCES = ["OWNED", "HOST_ASSIGNMENT", "CHAIR_RENTAL"] as const;
 export type PracticeSource = (typeof PRACTICE_SOURCES)[number];
 
@@ -62,6 +86,8 @@ export interface LocationInput extends LocationAddress {
   phone?: string | null;
   /** Number of chairs at the address. */
   chairCount: number;
+  /** The map point checked in the address form (25 Dec 2026); left out: found from the address after saving. */
+  pin?: (MapPoint & { source: PinSource }) | null;
 }
 
 export interface LocationProps {
@@ -76,6 +102,10 @@ export interface LocationProps {
   timezone: string;
   phone: string | null;
   chairCount: number;
+  /** Map point (25 Dec 2026); all three are empty until the point is found or placed. */
+  latitude: number | null;
+  longitude: number | null;
+  pinSource: PinSource | null;
   /** False when the owner took the address off public view (20 Dec 2026); it stays private and can be turned on again. */
   active: boolean;
   deactivatedAt: Date | null;
@@ -115,10 +145,15 @@ export class Location {
 
   /** A new address in Greece, waiting for the premises review. */
   static newLocation(input: LocationInput, now: Date): NewLocationValues {
+    const pin = input.pin ?? null;
+    if (pin && !isInsideGreece(pin)) throw new LocationPinInvalidError();
     return {
       ...normalizeLocationInput(input),
       countryCode: "GR",
       timezone: "Europe/Athens",
+      latitude: pin ? roundCoordinate(pin.latitude) : null,
+      longitude: pin ? roundCoordinate(pin.longitude) : null,
+      pinSource: pin ? pin.source : null,
       active: true,
       deactivatedAt: null,
       reviewState: "PENDING",
@@ -140,6 +175,13 @@ export class Location {
   get timezone(): string { return this.props.timezone; }
   get phone(): string | null { return this.props.phone; }
   get chairCount(): number { return this.props.chairCount; }
+  get latitude(): number | null { return this.props.latitude; }
+  get longitude(): number | null { return this.props.longitude; }
+  get pinSource(): PinSource | null { return this.props.pinSource; }
+  get pin(): (MapPoint & { source: PinSource }) | null {
+    const { latitude, longitude, pinSource } = this.props;
+    return latitude !== null && longitude !== null && pinSource ? { latitude, longitude, source: pinSource } : null;
+  }
   get active(): boolean { return this.props.active; }
   get deactivatedAt(): Date | null { return this.props.deactivatedAt; }
   get reviewState(): PremisesReviewState { return this.props.reviewState; }
@@ -181,6 +223,7 @@ export class Location {
    * any address change, more chairs than before, or any edit of a rejected location (a resubmission).
    */
   edit(input: LocationInput, now: Date): boolean {
+    if (input.pin && !isInsideGreece(input.pin)) throw new LocationPinInvalidError();
     const next = normalizeLocationInput(input);
     const addressChanged =
       next.addressLine1 !== this.props.addressLine1 ||
@@ -190,6 +233,12 @@ export class Location {
     const moreChairs = next.chairCount > this.props.chairCount;
     const wasRejected = this.props.reviewState === "REJECTED";
     Object.assign(this.props, next);
+    // A moved address is found on the map again (the old point, even one the owner placed, is for the old address),
+    // unless the form sends the point the owner checked on the map.
+    if (input.pin) {
+      this.clearPin();
+      this.placePin(input.pin, input.pin.source);
+    } else if (addressChanged) this.clearPin();
     const backToReview = addressChanged || moreChairs || wasRejected;
     if (backToReview) {
       this.props.reviewState = "PENDING";
@@ -199,6 +248,23 @@ export class Location {
       this.props.rejectionReason = null;
     }
     return backToReview;
+  }
+
+  /** Places the map point; it must be inside Greece. A point the owner placed is not replaced by an automatic one. */
+  placePin(point: MapPoint, source: PinSource): boolean {
+    if (!isInsideGreece(point)) throw new LocationPinInvalidError();
+    if (source === "AUTO" && this.props.pinSource === "OWNER") return false;
+    this.props.latitude = roundCoordinate(point.latitude);
+    this.props.longitude = roundCoordinate(point.longitude);
+    this.props.pinSource = source;
+    return true;
+  }
+
+  /** Forgets the map point (the address changed). */
+  clearPin(): void {
+    this.props.latitude = null;
+    this.props.longitude = null;
+    this.props.pinSource = null;
   }
 
   /** An admin's premises decision; only a PENDING location is reviewed. */

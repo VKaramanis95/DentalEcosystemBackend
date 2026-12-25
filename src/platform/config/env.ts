@@ -46,6 +46,15 @@ const EnvSchema = z.object({
   NOTIFICATION_EMAILS: z.enum(["true", "false"]).default("false"),
 
   /**
+   * Finding addresses on the map for "Find a dentist": `nominatim` (OpenStreetMap) or `off`.
+   * Default: off in test, nominatim otherwise. Owners can always place the point by hand.
+   */
+  GEOCODER: z.enum(["nominatim", "off"]).optional(),
+  GEOCODER_URL: z.url().default("https://nominatim.openstreetmap.org"),
+  /** Contact (email or website) sent to the geocoder, as its usage policy asks. Default: WEBSITE_URL. */
+  GEOCODER_CONTACT: z.string().max(200).optional(),
+
+  /**
    * "true": new accounts start PENDING (limited access) and get a confirmation email; the link makes them ACTIVE.
    * "false" (default for now): new accounts start ACTIVE with full access and no confirmation email is sent.
    */
@@ -69,7 +78,9 @@ const EnvSchema = z.object({
 export type Env = z.infer<typeof EnvSchema>;
 
 export function parseEnv(source: Record<string, string | undefined>): Env {
-  const result = EnvSchema.safeParse(source);
+  // An empty line in .env (e.g. `GEOCODER=`) means "not set": the default applies.
+  const values = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, value?.trim() === "" ? undefined : value]));
+  const result = EnvSchema.safeParse(values);
   if (!result.success) {
     const problems = result.error.issues
       .map((issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`)

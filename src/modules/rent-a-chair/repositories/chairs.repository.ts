@@ -108,6 +108,7 @@ const LISTING_SELECT = {
   reviewedById: true,
   rejectionReason: true,
   publishedAt: true,
+  publishWhenApproved: true,
   facilities: { select: { code: true, availability: true, extraPriceMinor: true } },
   rates: {
     orderBy: [{ effectiveFrom: "asc" as const }, { id: "asc" as const }],
@@ -131,7 +132,7 @@ const CHAIR_SELECT = {
 
 const LOCATION_SELECT = {
   id: true, organizationId: true, label: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, countryCode: true,
-  timezone: true, phone: true, chairCount: true, active: true, deactivatedAt: true, reviewState: true, submittedAt: true, reviewedAt: true, reviewedById: true, rejectionReason: true, createdAt: true, updatedAt: true,
+  timezone: true, phone: true, chairCount: true, latitude: true, longitude: true, pinSource: true, active: true, deactivatedAt: true, reviewState: true, submittedAt: true, reviewedAt: true, reviewedById: true, rejectionReason: true, createdAt: true, updatedAt: true,
 } as const;
 
 type ListingRow = Omit<ChairListingProps, "state" | "facilities"> & {

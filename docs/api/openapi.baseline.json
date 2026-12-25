@@ -428,6 +428,9 @@
           "needsCheck": {
             "type": "boolean"
           },
+          "publishWhenApproved": {
+            "type": "boolean"
+          },
           "publishedAt": {
             "anyOf": [
               {
@@ -541,6 +544,7 @@
           "rates",
           "hours",
           "missingToPublish",
+          "publishWhenApproved",
           "needsCheck",
           "submittedAt",
           "reviewedAt",
@@ -741,6 +745,37 @@
                   "null"
                 ]
               },
+              "pin": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      },
+                      "source": {
+                        "enum": [
+                          "AUTO",
+                          "OWNER"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "source"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "postalCode": {
                 "type": "string"
               },
@@ -787,6 +822,7 @@
               "countryCode",
               "phone",
               "chairCount",
+              "pin",
               "active",
               "deactivatedAt",
               "reviewState",
@@ -846,6 +882,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "publishWhenApproved": {
+            "type": "boolean"
           },
           "publishedAt": {
             "anyOf": [
@@ -960,6 +999,7 @@
           "rates",
           "hours",
           "missingToPublish",
+          "publishWhenApproved",
           "needsCheck",
           "submittedAt",
           "reviewedAt",
@@ -1378,6 +1418,37 @@
                   "null"
                 ]
               },
+              "pin": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      },
+                      "source": {
+                        "enum": [
+                          "AUTO",
+                          "OWNER"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "source"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "postalCode": {
                 "type": "string"
               },
@@ -1424,6 +1495,7 @@
               "countryCode",
               "phone",
               "chairCount",
+              "pin",
               "active",
               "deactivatedAt",
               "reviewState",
@@ -1498,6 +1570,40 @@
                   {
                     "maxLength": 25,
                     "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pin": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "latitude": {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number"
+                      },
+                      "source": {
+                        "enum": [
+                          "AUTO",
+                          "OWNER"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "source"
+                    ],
+                    "type": "object"
                   },
                   {
                     "type": "null"
@@ -1641,6 +1747,306 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "DentistAreas": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "dentists": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "municipality": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "municipality",
+            "dentists"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "DentistCard": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "featuredService": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "CHECKUP",
+                          "CLEANING",
+                          "FILLING",
+                          "ROOT_CANAL",
+                          "EXTRACTION",
+                          "WISDOM_TOOTH",
+                          "IMPLANT",
+                          "CROWN",
+                          "DENTURES",
+                          "WHITENING",
+                          "PERIODONTAL",
+                          "ORTHODONTIC_CONSULT",
+                          "PEDIATRIC",
+                          "XRAY",
+                          "EMERGENCY"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "customName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "durationMinutes": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "price": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "access": {
+                            "const": "VISIBLE",
+                            "type": "string"
+                          },
+                          "currency": {
+                            "const": "EUR",
+                            "type": "string"
+                          },
+                          "priceFromMinor": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "access",
+                          "priceFromMinor",
+                          "currency"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "access": {
+                            "const": "SIGN_IN",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "access"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "access": {
+                            "const": "ON_REQUEST",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "access"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "code",
+                  "customName",
+                  "durationMinutes",
+                  "price"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "addressLine1": {
+                  "type": "string"
+                },
+                "addressLine2": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "clinicName": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "municipality": {
+                  "type": "string"
+                },
+                "pin": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "latitude": {
+                          "type": "number"
+                        },
+                        "longitude": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postalCode": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "clinicName",
+                "addressLine1",
+                "addressLine2",
+                "postalCode",
+                "municipality",
+                "pin"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "serviceCount": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "CHECKUP",
+                        "CLEANING",
+                        "FILLING",
+                        "ROOT_CANAL",
+                        "EXTRACTION",
+                        "WISDOM_TOOTH",
+                        "IMPLANT",
+                        "CROWN",
+                        "DENTURES",
+                        "WHITENING",
+                        "PERIODONTAL",
+                        "ORTHODONTIC_CONSULT",
+                        "PEDIATRIC",
+                        "XRAY",
+                        "EMERGENCY"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "customName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "customName"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "specialty": {
+            "enum": [
+              "GENERAL",
+              "ORTHODONTICS",
+              "PERIODONTICS",
+              "SURGERY",
+              "PEDIATRIC"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "displayName",
+          "specialty",
+          "languages",
+          "about",
+          "locations",
+          "services",
+          "serviceCount",
+          "featuredService"
+        ],
         "type": "object"
       },
       "DentistProfile": {
@@ -1892,6 +2298,31 @@
         ],
         "type": "object"
       },
+      "LocateAddressRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "addressLine1": {
+            "maxLength": 150,
+            "minLength": 3,
+            "type": "string"
+          },
+          "municipality": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "postalCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "addressLine1",
+          "postalCode",
+          "municipality"
+        ],
+        "type": "object"
+      },
       "Location": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1949,6 +2380,37 @@
               "null"
             ]
           },
+          "pin": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "enum": [
+                      "AUTO",
+                      "OWNER"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude",
+                  "source"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "postalCode": {
             "type": "string"
           },
@@ -1995,6 +2457,7 @@
           "countryCode",
           "phone",
           "chairCount",
+          "pin",
           "active",
           "deactivatedAt",
           "reviewState",
@@ -2049,6 +2512,40 @@
               {
                 "maxLength": 25,
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "properties": {
+                  "latitude": {
+                    "maximum": 90,
+                    "minimum": -90,
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "maximum": 180,
+                    "minimum": -180,
+                    "type": "number"
+                  },
+                  "source": {
+                    "enum": [
+                      "AUTO",
+                      "OWNER"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude",
+                  "source"
+                ],
+                "type": "object"
               },
               {
                 "type": "null"
@@ -2186,6 +2683,37 @@
               "null"
             ]
           },
+          "pin": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "enum": [
+                      "AUTO",
+                      "OWNER"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude",
+                  "source"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "postalCode": {
             "type": "string"
           },
@@ -2232,6 +2760,7 @@
           "countryCode",
           "phone",
           "chairCount",
+          "pin",
           "active",
           "deactivatedAt",
           "reviewState",
@@ -2305,6 +2834,14 @@
                 "type": "null"
               }
             ]
+          },
+          "priceVisibility": {
+            "enum": [
+              "PUBLIC",
+              "SIGNED_IN",
+              "HIDDEN"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -2313,6 +2850,7 @@
           "customName",
           "durationMinutes",
           "priceFromMinor",
+          "priceVisibility",
           "currency"
         ],
         "type": "object"
@@ -2382,6 +2920,15 @@
                     }
                   ],
                   "description": "Price from, in cents; empty to hide"
+                },
+                "priceVisibility": {
+                  "description": "Who sees the price in Find a dentist (default PUBLIC)",
+                  "enum": [
+                    "PUBLIC",
+                    "SIGNED_IN",
+                    "HIDDEN"
+                  ],
+                  "type": "string"
                 }
               },
               "required": [
@@ -2395,6 +2942,75 @@
         },
         "required": [
           "services"
+        ],
+        "type": "object"
+      },
+      "MapPin": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "clinicName": {
+            "type": "string"
+          },
+          "dentistId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "locationId": {
+            "type": "string"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "municipality": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "specialty": {
+            "enum": [
+              "GENERAL",
+              "ORTHODONTICS",
+              "PERIODONTICS",
+              "SURGERY",
+              "PEDIATRIC"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "dentistId",
+          "slug",
+          "displayName",
+          "specialty",
+          "locationId",
+          "clinicName",
+          "municipality",
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
+      "MapPoint": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
         ],
         "type": "object"
       },
@@ -2829,6 +3445,37 @@
                   "null"
                 ]
               },
+              "pin": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      },
+                      "source": {
+                        "enum": [
+                          "AUTO",
+                          "OWNER"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "source"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "postalCode": {
                 "type": "string"
               },
@@ -2875,6 +3522,7 @@
               "countryCode",
               "phone",
               "chairCount",
+              "pin",
               "active",
               "deactivatedAt",
               "reviewState",
@@ -3028,6 +3676,8 @@
               "LOCATION_REJECTED",
               "CHAIR_TAKEN_DOWN",
               "CHAIR_REACTIVATED",
+              "CHAIRS_PUBLISHED",
+              "CHAIRS_READY_TO_PUBLISH",
               "RENTAL_REQUESTED",
               "RENTAL_ACCEPTED",
               "RENTAL_DECLINED",
@@ -3398,6 +4048,273 @@
           "hours",
           "isMine",
           "publishedAt"
+        ],
+        "type": "object"
+      },
+      "PublicDentist": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "biography": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "addressLine1": {
+                  "type": "string"
+                },
+                "addressLine2": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "clinicName": {
+                  "type": "string"
+                },
+                "hours": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "intervals": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "closes": {
+                              "description": "Local time HH:MM; 24:00 closes at midnight",
+                              "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                              "type": "string"
+                            },
+                            "opens": {
+                              "description": "Local time HH:MM; 24:00 closes at midnight",
+                              "pattern": "^([01]\\d|2[0-4]):[0-5]\\d$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "opens",
+                            "closes"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "weekday": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "weekday",
+                      "intervals"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "municipality": {
+                  "type": "string"
+                },
+                "pin": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "latitude": {
+                          "type": "number"
+                        },
+                        "longitude": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postalCode": {
+                  "type": "string"
+                },
+                "services": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "CHECKUP",
+                              "CLEANING",
+                              "FILLING",
+                              "ROOT_CANAL",
+                              "EXTRACTION",
+                              "WISDOM_TOOTH",
+                              "IMPLANT",
+                              "CROWN",
+                              "DENTURES",
+                              "WHITENING",
+                              "PERIODONTAL",
+                              "ORTHODONTIC_CONSULT",
+                              "PEDIATRIC",
+                              "XRAY",
+                              "EMERGENCY"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "customName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "durationMinutes": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "price": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "access": {
+                                "const": "VISIBLE",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "const": "EUR",
+                                "type": "string"
+                              },
+                              "priceFromMinor": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "access",
+                              "priceFromMinor",
+                              "currency"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "access": {
+                                "const": "SIGN_IN",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "access"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "access": {
+                                "const": "ON_REQUEST",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "access"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "customName",
+                      "durationMinutes",
+                      "price"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "timezone": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "clinicName",
+                "addressLine1",
+                "addressLine2",
+                "postalCode",
+                "municipality",
+                "pin",
+                "timezone",
+                "hours",
+                "services"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "specialty": {
+            "enum": [
+              "GENERAL",
+              "ORTHODONTICS",
+              "PERIODONTICS",
+              "SURGERY",
+              "PEDIATRIC"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "displayName",
+          "specialty",
+          "languages",
+          "biography",
+          "locations"
         ],
         "type": "object"
       },
@@ -4148,43 +5065,6 @@
           }
         ]
       },
-      "ReviewUsernameRequest": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "decision": {
-                "const": "APPROVED",
-                "type": "string"
-              }
-            },
-            "required": [
-              "decision"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "decision": {
-                "const": "REJECTED",
-                "type": "string"
-              },
-              "reason": {
-                "maxLength": 500,
-                "minLength": 3,
-                "type": "string"
-              }
-            },
-            "required": [
-              "decision",
-              "reason"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "ServiceCatalog": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "items": {
@@ -4377,6 +5257,27 @@
         },
         "required": [
           "percent"
+        ],
+        "type": "object"
+      },
+      "SetPinRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
         ],
         "type": "object"
       },
@@ -4683,105 +5584,6 @@
         },
         "required": [
           "username"
-        ],
-        "type": "object"
-      },
-      "UsernameReview": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "approvedUsername": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "rejectionReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "reviewedAt": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "state": {
-            "enum": [
-              "PENDING",
-              "APPROVED",
-              "REJECTED"
-            ],
-            "type": "string"
-          },
-          "submittedAt": {
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-            "type": "string"
-          },
-          "user": {
-            "additionalProperties": false,
-            "properties": {
-              "accountType": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "email": {
-                "format": "email",
-                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
-                "type": "string"
-              },
-              "firstName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "type": "string"
-              },
-              "lastName": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "firstName",
-              "lastName",
-              "name",
-              "email",
-              "accountType"
-            ],
-            "type": "object"
-          },
-          "username": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "username",
-          "state",
-          "approvedUsername",
-          "submittedAt",
-          "reviewedAt",
-          "rejectionReason",
-          "user"
         ],
         "type": "object"
       }
@@ -7717,7 +8519,7 @@
     },
     "/api/v1/chairs/{id}/publish": {
       "post": {
-        "description": "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
+        "description": "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). While the address waits for its review, the request is kept (`publishWhenApproved` true, `meta.waitingForAddress` true) and the chair is published automatically when staff approve the address; the owner is notified (CHAIRS_PUBLISHED). Unpublish cancels a waiting request. Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
         "parameters": [
           {
             "description": "Chair id (UUID)",
@@ -8839,6 +9641,239 @@
         ]
       }
     },
+    "/api/v1/dentists": {
+      "get": {
+        "description": "Public (no sign-in). Dentists with a verified licence and at least one approved, active address of their own clinic; each card shows the addresses that matched. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "area",
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "specialty",
+            "schema": {
+              "enum": [
+                "GENERAL",
+                "ORTHODONTICS",
+                "PERIODONTICS",
+                "SURGERY",
+                "PEDIATRIC"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "service",
+            "schema": {
+              "description": "Service catalogue code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "schema": {
+              "description": "ISO 639-1, e.g. en",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 10,
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/DentistCard"
+                          },
+                          "type": "array"
+                        },
+                        "pins": {
+                          "items": {
+                            "$ref": "#/components/schemas/MapPin"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "signedIn": {
+                          "type": "boolean"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of dentists and the map points of all matches"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [],
+        "summary": "Search dentists",
+        "tags": [
+          "Find a dentist"
+        ]
+      }
+    },
+    "/api/v1/dentists/areas": {
+      "get": {
+        "description": "Public. Municipalities with at least one listed dentist, and how many.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DentistAreas"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Municipalities"
+          }
+        },
+        "security": [],
+        "summary": "Areas with dentists",
+        "tags": [
+          "Find a dentist"
+        ]
+      }
+    },
+    "/api/v1/dentists/{slug}": {
+      "get": {
+        "description": "Public. `slug` is the link from the search (`name-<id>`) or the dentist's id. Each listed address with its map point, patient hours and services (prices as in the search). 404 for anyone not listed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PublicDentist"
+                    },
+                    "meta": {
+                      "properties": {
+                        "signedIn": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The profile"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [],
+        "summary": "A dentist's public profile",
+        "tags": [
+          "Find a dentist"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "responses": {
@@ -9097,6 +10132,93 @@
         "summary": "Approve or reject a licence",
         "tags": [
           "Admin – licences"
+        ]
+      }
+    },
+    "/api/v1/locations/locate": {
+      "post": {
+        "description": "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocateAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MapPoint"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The point"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found on the map"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Find a typed address on the map",
+        "tags": [
+          "Practices"
         ]
       }
     },
@@ -9842,6 +10964,194 @@
         ]
       }
     },
+    "/api/v1/locations/{id}/pin": {
+      "put": {
+        "description": "Owner only (verified). The point patients see in Find a dentist, e.g. the entrance. Must be inside Greece (400 `LOCATION_PIN_INVALID`). Kept until the address changes; no new premises review. New and moved addresses are found on the map automatically when possible (`pin.source` AUTO).",
+        "parameters": [
+          {
+            "description": "Address id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Location"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The address with its point"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Place the address on the map",
+        "tags": [
+          "Practices"
+        ]
+      }
+    },
+    "/api/v1/locations/{id}/pin/locate": {
+      "post": {
+        "description": "Owner only (verified). Looks the address up on OpenStreetMap and replaces the point (also one the owner placed). 422 `LOCATION_NOT_FOUND_ON_MAP` when it is not found: place it by hand.",
+        "parameters": [
+          {
+            "description": "Address id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Location"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The address with its point"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found on the map"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Find the address on the map again",
+        "tags": [
+          "Practices"
+        ]
+      }
+    },
     "/api/v1/locations/{id}/reactivate": {
       "post": {
         "description": "Verified owner only. The address is public again once its premises are approved.",
@@ -10112,7 +11422,7 @@
         ]
       },
       "put": {
-        "description": "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps and an optional price from (cents). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
+        "description": "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps, an optional price from (cents) and `priceVisibility` (who sees the price in Find a dentist: PUBLIC everyone, SIGNED_IN signed-in users only, HIDDEN nobody; default PUBLIC). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
         "parameters": [
           {
             "description": "Location id (UUID)",
@@ -10214,7 +11524,7 @@
     },
     "/api/v1/notifications": {
       "get": {
-        "description": "Signed in. Newest first; `unread=true` for unread only. `meta.unread` is the unread count. Each has a `type` (LICENCE_APPROVED, LICENCE_REJECTED, USERNAME_APPROVED, USERNAME_REJECTED, LOCATION_APPROVED, LOCATION_REJECTED, CHAIR_TAKEN_DOWN, CHAIR_REACTIVATED, RENTAL_REQUESTED, RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED, RENTAL_WITHDRAWN, RENTAL_CANCELLED, RENTAL_REVIEWED, RENTAL_BLOCKED, ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED), `data` for the text and a `link` (website path). Staff also get the ADMIN_* types for things waiting for their check.",
+        "description": "Signed in. Newest first; `unread=true` for unread only. `meta.unread` is the unread count. Each has a `type` (LICENCE_APPROVED, LICENCE_REJECTED, USERNAME_APPROVED, USERNAME_REJECTED, LOCATION_APPROVED, LOCATION_REJECTED, CHAIR_TAKEN_DOWN, CHAIR_REACTIVATED, CHAIRS_PUBLISHED, CHAIRS_READY_TO_PUBLISH, RENTAL_REQUESTED, RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED, RENTAL_WITHDRAWN, RENTAL_CANCELLED, RENTAL_REVIEWED, RENTAL_BLOCKED, ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED), `data` for the text and a `link` (website path). Staff also get the ADMIN_* types for things waiting for their check.",
         "parameters": [
           {
             "in": "query",
@@ -11404,143 +12714,28 @@
         ]
       }
     },
-    "/api/v1/usernames/reviews": {
-      "get": {
-        "description": "Staff only. Needs an ACTIVE account with the **verification.review** permission. Oldest first. Leave out `state` to see every state.",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "state",
-            "schema": {
-              "enum": [
-                "PENDING",
-                "APPROVED",
-                "REJECTED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/UsernameReview"
-                      },
-                      "type": "array"
-                    },
-                    "meta": {
-                      "properties": {
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "page": {
-                          "type": "integer"
-                        },
-                        "total": {
-                          "type": "integer"
-                        },
-                        "totalPages": {
-                          "type": "integer"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Usernames with their accounts"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Invalid input"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not signed in, or the account can no longer sign in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Username review queue",
-        "tags": [
-          "Admin – usernames"
-        ]
-      }
-    },
-    "/api/v1/usernames/{id}/review": {
-      "patch": {
-        "description": "Staff only. Needs an ACTIVE account with the **verification.review** permission. Only a PENDING username (409 `USERNAME_NOT_PENDING`). Approval makes it public; a rejection needs a reason and keeps the previously approved name.",
-        "parameters": [
-          {
-            "description": "User id (UUID)",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
+    "/api/v1/usernames/check": {
+      "post": {
+        "description": "Public, for the registration form: the same rules as choosing a username, against the first and last name given (400 `USERNAME_INVALID`, `details.reason`: LENGTH, CHARACTERS, START, SEPARATORS, RESERVED, CONTACT, REAL_NAME; 409 `USERNAME_TAKEN`). The website then signs up and sets the name (PUT /api/v1/users/me/username), which is public at once.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReviewUsernameRequest"
+                "properties": {
+                  "firstName": {
+                    "type": "string"
+                  },
+                  "lastName": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username"
+                ],
+                "type": "object"
               }
             }
           },
@@ -11553,7 +12748,15 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/Username"
+                      "properties": {
+                        "available": {
+                          "enum": [
+                            true
+                          ],
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -11563,7 +12766,7 @@
                 }
               }
             },
-            "description": "The username"
+            "description": "Allowed and free"
           },
           "400": {
             "content": {
@@ -11575,36 +12778,6 @@
             },
             "description": "Invalid input"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not signed in, or the account can no longer sign in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not found"
-          },
           "409": {
             "content": {
               "application/json": {
@@ -11613,20 +12786,13 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Taken"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Approve or reject a username",
+        "security": [],
+        "summary": "Check a username before signing up",
         "tags": [
-          "Admin – usernames"
+          "My account"
         ]
       }
     },
@@ -12048,7 +13214,7 @@
     },
     "/api/v1/users/me/username": {
       "get": {
-        "description": "The username shown instead of the private name in Marketplace and Rent a Chair. `username` is null before the first request. Not for staff accounts.",
+        "description": "The username shown instead of the private name in Marketplace and Rent a Chair. `username` is null for an account that has not chosen one yet. Not for staff accounts.",
         "responses": {
           "200": {
             "content": {
@@ -12103,7 +13269,7 @@
         ]
       },
       "put": {
-        "description": "3–30 Latin letters, digits and single . _ - ; starts with a letter; not the account's real first or last name (also in Greek), no staff-like words, phone numbers or links (400 `USERNAME_INVALID`, `details.reason`: LENGTH, CHARACTERS, START, SEPARATORS, RESERVED, CONTACT, REAL_NAME). 409 `USERNAME_TAKEN`. A new name waits for staff approval; the approved one stays visible meanwhile.",
+        "description": "3–30 Latin letters, digits and single . _ - ; starts with a letter; not the account's real first or last name (also in Greek), no staff-like words, phone numbers or links (400 `USERNAME_INVALID`, `details.reason`: LENGTH, CHARACTERS, START, SEPARATORS, RESERVED, CONTACT, REAL_NAME). 409 `USERNAME_TAKEN` when another account has it (case-insensitive). Chosen at sign-up; public at once, no staff approval (25 Dec 2026).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12842,8 +14008,8 @@
       "name": "Chair rentals"
     },
     {
-      "description": "Verification admins approve public usernames",
-      "name": "Admin – usernames"
+      "description": "Public search and profiles of verified dentists (no sign-in)",
+      "name": "Find a dentist"
     },
     {
       "description": "Health",

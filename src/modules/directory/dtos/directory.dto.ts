@@ -1,0 +1,151 @@
+import { z } from "zod";
+import { SERVICE_CODES, WeekResponse, toWeekResponse } from "@/modules/practices";
+import { DENTAL_SPECIALTIES, PROFILE_LANGUAGES } from "@/modules/profiles";
+import {
+  DIRECTORY_PAGE_SIZE,
+  MAX_DIRECTORY_PAGE_SIZE,
+  dentistSlug,
+  excerpt,
+  featuredService,
+  serviceNames,
+  servicesAt,
+  type DirectoryDentist,
+  type DirectoryLocation,
+  type DirectoryProfile,
+  type PricedService,
+} from "../models/directory.model";
+import type { MapPin } from "../repositories/directory.repository";
+
+
+/** GET /api/v1/dentists – public search (no sign-in needed). */
+export const DentistSearchQuery = z.object({
+  q: z.string().trim().max(80).optional().describe("Dentist or clinic name"),
+  area: z.string().trim().max(80).optional().describe("Municipality or postal code (or its first digits)"),
+  specialty: z.enum(DENTAL_SPECIALTIES).optional(),
+  service: z.enum(SERVICE_CODES).optional(),
+  language: z.enum(PROFILE_LANGUAGES).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(MAX_DIRECTORY_PAGE_SIZE).default(DIRECTORY_PAGE_SIZE),
+});
+
+/** GET /api/v1/dentists/{slug} – "name-<id>" or the id. */
+export const DentistSlugParams = z.object({ slug: z.string().trim().min(36).max(140) });
+
+/** VISIBLE: the price; SIGN_IN: shown after signing in; ON_REQUEST: asked at the practice. */
+const PriceResponse = z.discriminatedUnion("access", [
+  z.object({ access: z.literal("VISIBLE"), priceFromMinor: z.number().int(), currency: z.literal("EUR") }),
+  z.object({ access: z.literal("SIGN_IN") }),
+  z.object({ access: z.literal("ON_REQUEST") }),
+]);
+
+const ServiceName = z.object({ code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable() });
+const PricedServiceResponse = ServiceName.extend({ durationMinutes: z.number().int(), price: PriceResponse });
+
+const PublicLocationResponse = z.object({
+  id: z.string(),
+  label: z.string().nullable(),
+  clinicName: z.string(),
+  addressLine1: z.string(),
+  addressLine2: z.string().nullable(),
+  postalCode: z.string(),
+  municipality: z.string(),
+  pin: z.object({ latitude: z.number(), longitude: z.number() }).nullable(),
+});
+
+export const DentistCardResponse = z.object({
+  id: z.string(),
+  slug: z.string(),
+  displayName: z.string(),
+  specialty: z.enum(DENTAL_SPECIALTIES),
+  languages: z.array(z.string()),
+  about: z.string(),
+  locations: z.array(PublicLocationResponse),
+  services: z.array(ServiceName),
+  serviceCount: z.number().int(),
+  featuredService: PricedServiceResponse.nullable(),
+});
+
+export const MapPinResponse = z.object({
+  dentistId: z.string(),
+  slug: z.string(),
+  displayName: z.string(),
+  specialty: z.enum(DENTAL_SPECIALTIES),
+  locationId: z.string(),
+  clinicName: z.string(),
+  municipality: z.string(),
+  latitude: z.number(),
+  longitude: z.number(),
+});
+
+export const DentistSearchResponse = z.object({ items: z.array(DentistCardResponse), pins: z.array(MapPinResponse) });
+
+export const PublicDentistResponse = z.object({
+  id: z.string(),
+  slug: z.string(),
+  displayName: z.string(),
+  specialty: z.enum(DENTAL_SPECIALTIES),
+  languages: z.array(z.string()),
+  biography: z.string(),
+  locations: z.array(PublicLocationResponse.extend({ timezone: z.string(), hours: WeekResponse, services: z.array(PricedServiceResponse) })),
+});
+
+export const AreasResponse = z.array(z.object({ municipality: z.string(), dentists: z.number().int() }));
+
+type Specialty = (typeof DENTAL_SPECIALTIES)[number];
+
+const toPrice = (service: PricedService): z.infer<typeof PricedServiceResponse> => ({
+  code: service.code,
+  customName: service.customName,
+  durationMinutes: service.durationMinutes,
+  price: service.price.access === "VISIBLE" ? { access: "VISIBLE", priceFromMinor: service.price.priceFromMinor, currency: "EUR" } : { access: service.price.access },
+});
+
+const toPublicLocation = (location: DirectoryLocation): z.infer<typeof PublicLocationResponse> => ({
+  id: location.id,
+  label: location.label,
+  clinicName: location.clinicName,
+  addressLine1: location.addressLine1,
+  addressLine2: location.addressLine2,
+  postalCode: location.postalCode,
+  municipality: location.municipality,
+  pin: location.pin,
+});
+
+export function toDentistCard(dentist: DirectoryDentist, signedIn: boolean, searchedService?: (typeof SERVICE_CODES)[number]): z.infer<typeof DentistCardResponse> {
+  const featured = featuredService(dentist.services, signedIn, searchedService);
+  return {
+    id: dentist.id,
+    slug: dentistSlug(dentist.displayName, dentist.id),
+    displayName: dentist.displayName,
+    specialty: dentist.specialty as Specialty,
+    languages: dentist.languages,
+    about: excerpt(dentist.biography),
+    locations: dentist.locations.map(toPublicLocation),
+    services: serviceNames(dentist.services),
+    serviceCount: serviceNames(dentist.services, Number.MAX_SAFE_INTEGER).length,
+    featuredService: featured ? toPrice(featured) : null,
+  };
+}
+
+export const toMapPin = (pin: MapPin): z.infer<typeof MapPinResponse> => ({
+  ...pin,
+  slug: dentistSlug(pin.displayName, pin.dentistId),
+  specialty: pin.specialty as Specialty,
+});
+
+export function toPublicDentist(dentist: DirectoryProfile, signedIn: boolean): z.infer<typeof PublicDentistResponse> {
+  return {
+    id: dentist.id,
+    slug: dentistSlug(dentist.displayName, dentist.id),
+    displayName: dentist.displayName,
+    specialty: dentist.specialty as Specialty,
+    languages: dentist.languages,
+    biography: dentist.biography,
+    locations: dentist.locations.map((location) => ({
+      ...toPublicLocation(location),
+      timezone: location.timezone,
+      hours: toWeekResponse(dentist.hours.get(location.id) ?? []),
+      services: servicesAt(dentist.services, location.id, signedIn).map(toPrice),
+    })),
+  };
+}

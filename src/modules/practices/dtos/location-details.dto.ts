@@ -3,6 +3,7 @@ import {
   CUSTOM_NAME_MAX,
   MAX_INTERVALS_PER_DAY,
   MAX_SERVICES,
+  PRICE_VISIBILITIES,
   SERVICE_CATALOG,
   SERVICE_CODES,
   formatClock,
@@ -57,6 +58,7 @@ const ServiceInput = z.object({
   customName: z.string().max(CUSTOM_NAME_MAX).nullable().optional(),
   durationMinutes: z.number().int().describe("5–480, in 5-minute steps"),
   priceFromMinor: z.number().int().nullable().optional().describe("Price from, in cents; empty to hide"),
+  priceVisibility: z.enum(PRICE_VISIBILITIES).optional().describe("Who sees the price in Find a dentist (default PUBLIC)"),
 });
 
 /** PUT /api/v1/locations/{id}/services – the whole list in display order. */
@@ -68,6 +70,7 @@ export const LocationServiceResponse = z.object({
   customName: z.string().nullable(),
   durationMinutes: z.number().int(),
   priceFromMinor: z.number().int().nullable(),
+  priceVisibility: z.enum(PRICE_VISIBILITIES),
   currency: z.literal("EUR"),
 });
 
@@ -79,11 +82,12 @@ export function toServiceInputs(input: z.infer<typeof LocationServicesRequest>) 
     customName: item.code ? null : (item.customName ?? null),
     durationMinutes: item.durationMinutes,
     priceFromMinor: item.priceFromMinor ?? null,
+    priceVisibility: item.priceVisibility ?? "PUBLIC",
   }));
 }
 
 export function toLocationServiceResponse(item: LocationServiceItem): z.infer<typeof LocationServiceResponse> {
-  return { id: item.id, code: item.code, customName: item.customName, durationMinutes: item.durationMinutes, priceFromMinor: item.priceFromMinor, currency: "EUR" };
+  return { id: item.id, code: item.code, customName: item.customName, durationMinutes: item.durationMinutes, priceFromMinor: item.priceFromMinor, priceVisibility: item.priceVisibility, currency: "EUR" };
 }
 
 export const serviceCatalog = (): z.infer<typeof ServiceCatalogResponse> => SERVICE_CATALOG.map((item) => ({ ...item }));

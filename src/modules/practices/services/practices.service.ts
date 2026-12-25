@@ -3,6 +3,8 @@ import {
   LastLocationError,
   LocationInUseError,
   LocationNotFoundError,
+  LocationNotFoundOnMapError,
+  LocationPinInvalidError,
   NotClinicOwnerError,
   OrganizationNotFoundError,
   ProfessionalNotVerifiedError,
@@ -13,7 +15,10 @@ import type { RequestMeta } from "@/platform/utils/request-meta";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import {
   Location,
+  isInsideGreece,
+  normalizeLocationInput,
   type LocationInput,
+  type MapPoint,
   type PremisesDecision,
   type PremisesReviewState,
 } from "../models/practice.model";
@@ -26,6 +31,7 @@ import type {
   OrganizationRecord,
   PracticesRepository,
 } from "../repositories/practices.repository";
+import type { Geocoder } from "@/platform/utils/geocoder";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
 
 /**
@@ -33,6 +39,16 @@ import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder
  * Returns the blockers it found; none = free. Modules that own such data add a check in the composition.
  */
 export type LocationUsageCheck = (locationId: string, db: DbClient) => Promise<LocationBlocker[]>;
+
+/**
+ * Runs inside the review transaction when staff approve an address (e.g. rent-a-chair publishes the chairs waiting
+ * for it). Modules that react add a handler in the composition.
+ */
+export type LocationApprovedHandler = (
+  locationId: string,
+  context: { reviewerId: string; address: string },
+  db: TransactionClient,
+) => Promise<void>;
 
 export interface PracticesServiceDeps {
   practices: PracticesRepository;
@@ -43,6 +59,8 @@ export interface PracticesServiceDeps {
   now?: () => Date;
   /** Notifications: staff about addresses to check, owners about the decision. */
   notify?: Notifier;
+  /** Finds new and moved addresses on the map (best effort, after the address is saved). */
+  geocoder?: Geocoder;
 }
 
 export interface ClinicNames {
@@ -138,7 +156,7 @@ export class PracticesService {
       await this.audit(AUDIT_ACTIONS.clinicCreated, user.id, "organization", result.organization.id, meta, { locationId: result.location.id }, tx);
       await this.notifyStaffOfAddress(result.location, result.organization.publicName, tx, user.id);
       return result;
-    });
+    }).then(async (result) => ({ ...result, location: await this.findOnMap(result.location) }));
   }
 
   async updateClinic(user: User, organizationId: string, names: ClinicNames, meta: Partial<RequestMeta> = {}): Promise<OrganizationRecord> {
@@ -162,7 +180,7 @@ export class PracticesService {
       const organization = await this.deps.practices.findOrganization(organizationId, tx);
       await this.notifyStaffOfAddress(location, organization?.publicName ?? "", tx, user.id);
       return location;
-    });
+    }).then((location) => this.findOnMap(location));
   }
 
   /** The owner edits an address; moving it (or editing a rejected one) sends it back to the premises review. */
@@ -178,6 +196,78 @@ export class PracticesService {
         await this.notifyStaffOfAddress(location, organization?.publicName ?? "", tx, user.id);
       }
       return { location, backToReview };
+    }).then(async (result) => ({ ...result, location: await this.findOnMap(result.location) }));
+  }
+
+  // ── The address on the map (25 Dec 2026) ──────────────────────────────────
+
+  /**
+   * Looks up a new or moved address on the map, after it is saved (a slow or failed lookup never blocks the save).
+   * The point is stored only if the address did not change meanwhile and nobody placed one.
+   */
+  private async findOnMap(location: Location): Promise<Location> {
+    if (!this.deps.geocoder || location.pin) return location;
+    const snapshot = location.toSnapshot();
+    const point = await this.deps.geocoder.locate(snapshot);
+    if (!point) return location;
+    try {
+      location.placePin(point, "AUTO");
+    } catch (error) {
+      if (error instanceof LocationPinInvalidError) return location; // Found outside Greece: a wrong match.
+      throw error;
+    }
+    const pin = location.pin!;
+    const saved = await this.deps.practices.savePinIfUnchanged(location.id, snapshot, pin);
+    if (!saved) location.clearPin();
+    return location;
+  }
+
+  /**
+   * Finds an address typed in the form on the map, before it is saved, so the owner can check and move the pin.
+   * Verified dentists only (the lookups go to a shared free service). 422 when not found in Greece.
+   */
+  async locateAddress(user: User, address: { addressLine1: string; postalCode: string; municipality: string }): Promise<MapPoint> {
+    assertVerifiedDentist(user);
+    const clean = normalizeLocationInput({ ...address, chairCount: 1 });
+    const point = await this.deps.geocoder?.locate({ ...clean, countryCode: "GR" });
+    if (!point || !isInsideGreece(point)) throw new LocationNotFoundOnMapError();
+    return { latitude: Math.round(point.latitude * 1e5) / 1e5, longitude: Math.round(point.longitude * 1e5) / 1e5 };
+  }
+
+  /** The owner places the point on the map (e.g. the entrance); it is kept until the address changes. */
+  async setPin(user: User, locationId: string, point: MapPoint, meta: Partial<RequestMeta> = {}): Promise<Location> {
+    assertVerifiedDentist(user);
+    return this.deps.runInTransaction(async (tx) => {
+      const location = await this.ownedLocation(user, locationId, tx);
+      location.placePin(point, "OWNER");
+      await this.deps.practices.saveLocation(location, tx);
+      await this.audit(AUDIT_ACTIONS.locationPinSet, user.id, "location", location.id, meta, { source: "OWNER" }, tx);
+      return location;
+    });
+  }
+
+  /** The owner asks to find the address on the map again (replaces a point they placed). */
+  async locateAgain(user: User, locationId: string, meta: Partial<RequestMeta> = {}): Promise<Location> {
+    assertVerifiedDentist(user);
+    const before = (await this.ownedLocation(user, locationId)).toSnapshot();
+    const point = await this.deps.geocoder?.locate(before);
+    if (!point) throw new LocationNotFoundOnMapError();
+    return this.deps.runInTransaction(async (tx) => {
+      const location = await this.ownedLocation(user, locationId, tx);
+      const now = location.toSnapshot();
+      if (now.addressLine1 !== before.addressLine1 || now.postalCode !== before.postalCode || now.municipality !== before.municipality) {
+        throw new LocationNotFoundOnMapError();
+      }
+      location.clearPin();
+      try {
+        location.placePin(point, "AUTO");
+      } catch (error) {
+        if (error instanceof LocationPinInvalidError) throw new LocationNotFoundOnMapError();
+        throw error;
+      }
+      await this.deps.practices.saveLocation(location, tx);
+      await this.audit(AUDIT_ACTIONS.locationPinSet, user.id, "location", location.id, meta, { source: "AUTO" }, tx);
+      return location;
     });
   }
 
@@ -306,8 +396,19 @@ export class PracticesService {
         },
         tx,
       );
+      if (decision === "APPROVED") {
+        const address = [snapshot.addressLine1, snapshot.municipality].filter(Boolean).join(", ");
+        for (const handler of this.approvedHandlers) await handler(location.id, { reviewerId: actor.id, address }, tx);
+      }
       return location;
     });
+  }
+
+  private readonly approvedHandlers: LocationApprovedHandler[] = [];
+
+  /** Lets another module react when staff approve an address (inside the same transaction). */
+  onLocationApproved(handler: LocationApprovedHandler): void {
+    this.approvedHandlers.push(handler);
   }
 
   private audit(

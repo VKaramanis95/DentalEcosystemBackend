@@ -51,7 +51,9 @@ import {
   RentalStandingResponse,
 } from "@/modules/rent-a-chair";
 import { NotificationResponse, UnreadCountResponse, NOTIFICATION_TYPE_NAMES } from "@/modules/notifications";
-import { MyUsernameResponse, ReviewUsernameRequest, UsernameRequest, UsernameResponse, UsernameReviewResponse } from "@/modules/identity";
+import { AreasResponse, DentistCardResponse, MapPinResponse, PublicDentistResponse } from "@/modules/directory";
+import { LocateAddressRequest, MapPointResponse, SetPinRequest } from "@/modules/practices";
+import { MyUsernameResponse, UsernameRequest, UsernameResponse } from "@/modules/identity";
 import { MeResponse } from "@/modules/identity";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/pagination";
 import { CHAIR_LISTING_STATES, CHAIR_RATE_UNITS } from "@/modules/rent-a-chair";
@@ -269,46 +271,38 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The licence", content: json(dataOf({ $ref: "#/components/schemas/Licence" })) }, ...errors(400, 401, 403, 409) },
     },
   },
+  "/api/v1/usernames/check": {
+    post: {
+      tags: ["My account"],
+      summary: "Check a username before signing up",
+      description: `Public, for the registration form: the same rules as choosing a username, against the first and last name given (400 \`USERNAME_INVALID\`, \`details.reason\`: ${USERNAME_PROBLEMS.join(", ")}; 409 \`USERNAME_TAKEN\`). The website then signs up and sets the name (PUT /api/v1/users/me/username), which is public at once.`,
+      security: [],
+      requestBody: {
+        required: true,
+        content: json({ type: "object", required: ["username"], properties: { username: { type: "string" }, firstName: { type: "string" }, lastName: { type: "string" } } }),
+      },
+      responses: {
+        "200": { description: "Allowed and free", content: json(dataOf({ type: "object", properties: { available: { type: "boolean", enum: [true] } } })) },
+        "409": { description: "Taken", content: json({ $ref: "#/components/schemas/Error" }) },
+        ...errors(400),
+      },
+    },
+  },
   "/api/v1/users/me/username": {
     get: {
       tags: ["My account"],
       summary: "My public username",
-      description: "The username shown instead of the private name in Marketplace and Rent a Chair. `username` is null before the first request. Not for staff accounts.",
+      description: "The username shown instead of the private name in Marketplace and Rent a Chair. `username` is null for an account that has not chosen one yet. Not for staff accounts.",
       security: signedIn,
       responses: { "200": { description: "My username", content: json(dataOf({ $ref: "#/components/schemas/MyUsername" })) }, ...errors(401, 403) },
     },
     put: {
       tags: ["My account"],
       summary: "Choose or change my username",
-      description: `3–30 Latin letters, digits and single . _ - ; starts with a letter; not the account's real first or last name (also in Greek), no staff-like words, phone numbers or links (400 \`USERNAME_INVALID\`, \`details.reason\`: ${USERNAME_PROBLEMS.join(", ")}). 409 \`USERNAME_TAKEN\`. A new name waits for staff approval; the approved one stays visible meanwhile.`,
+      description: `3–30 Latin letters, digits and single . _ - ; starts with a letter; not the account's real first or last name (also in Greek), no staff-like words, phone numbers or links (400 \`USERNAME_INVALID\`, \`details.reason\`: ${USERNAME_PROBLEMS.join(", ")}). 409 \`USERNAME_TAKEN\` when another account has it (case-insensitive). Chosen at sign-up; public at once, no staff approval (25 Dec 2026).`,
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/UsernameRequest" }) },
       responses: { "200": { description: "My username", content: json(dataOf({ $ref: "#/components/schemas/Username" })) }, ...errors(400, 401, 403, 409) },
-    },
-  },
-  "/api/v1/usernames/reviews": {
-    get: {
-      tags: ["Admin – usernames"],
-      summary: "Username review queue",
-      description: `${staff("verification.review")} Oldest first. Leave out \`state\` to see every state.`,
-      security: signedIn,
-      parameters: [
-        { name: "state", in: "query", schema: { type: "string", enum: [...USERNAME_STATES] } },
-        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
-        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
-      ],
-      responses: { "200": { description: "Usernames with their accounts", content: json(pageOf({ $ref: "#/components/schemas/UsernameReview" })) }, ...errors(400, 401, 403) },
-    },
-  },
-  "/api/v1/usernames/{id}/review": {
-    patch: {
-      tags: ["Admin – usernames"],
-      summary: "Approve or reject a username",
-      description: `${staff("verification.review")} Only a PENDING username (409 \`USERNAME_NOT_PENDING\`). Approval makes it public; a rejection needs a reason and keeps the previously approved name.`,
-      security: signedIn,
-      parameters: [idParam("User id (UUID)")],
-      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ReviewUsernameRequest" }) },
-      responses: { "200": { description: "The username", content: json(dataOf({ $ref: "#/components/schemas/Username" })) }, ...errors(400, 401, 403, 404, 409) },
     },
   },
   "/api/v1/users/me/dentist-profile": {
@@ -416,6 +410,37 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "204": { description: "Deleted" }, ...errors(401, 403, 404, 409) },
     },
   },
+  "/api/v1/locations/locate": {
+    post: {
+      tags: ["Practices"],
+      summary: "Find a typed address on the map",
+      description: "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocateAddressRequest" }) },
+      responses: { "200": { description: "The point", content: json(dataOf({ $ref: "#/components/schemas/MapPoint" })) }, "422": { description: "Not found on the map", content: json({ $ref: "#/components/schemas/Error" }) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/locations/{id}/pin": {
+    put: {
+      tags: ["Practices"],
+      summary: "Place the address on the map",
+      description: "Owner only (verified). The point patients see in Find a dentist, e.g. the entrance. Must be inside Greece (400 `LOCATION_PIN_INVALID`). Kept until the address changes; no new premises review. New and moved addresses are found on the map automatically when possible (`pin.source` AUTO).",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/SetPinRequest" }) },
+      responses: { "200": { description: "The address with its point", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/locations/{id}/pin/locate": {
+    post: {
+      tags: ["Practices"],
+      summary: "Find the address on the map again",
+      description: "Owner only (verified). Looks the address up on OpenStreetMap and replaces the point (also one the owner placed). 422 `LOCATION_NOT_FOUND_ON_MAP` when it is not found: place it by hand.",
+      security: signedIn,
+      parameters: [idParam("Address id (UUID)")],
+      responses: { "200": { description: "The address with its point", content: json(dataOf({ $ref: "#/components/schemas/Location" })) }, "422": { description: "Not found on the map", content: json({ $ref: "#/components/schemas/Error" }) }, ...errors(401, 403, 404) },
+    },
+  },
   "/api/v1/locations/{id}/hours": {
     get: {
       tags: ["Practices"],
@@ -447,7 +472,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     put: {
       tags: ["Practices"],
       summary: "Set the services",
-      description: "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps and an optional price from (cents). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
+      description: "Clinic owner (verified). Replaces the whole list (max 40), in display order. Each service is a catalogue `code` or a `customName` (2–80 characters), with a duration of 5–480 minutes in 5-minute steps, an optional price from (cents) and `priceVisibility` (who sees the price in Find a dentist: PUBLIC everyone, SIGNED_IN signed-in users only, HIDDEN nobody; default PUBLIC). 400 `LOCATION_SERVICES_INVALID` (`details.reason`: TOO_MANY, NAME, DUPLICATE, DURATION, PRICE; `details.index`).",
       security: signedIn,
       parameters: [idParam("Location id (UUID)")],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocationServicesRequest" }) },
@@ -713,7 +738,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Chairs"],
       summary: "Publish",
-      description: "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs an APPROVED address, at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: APPROVED_ADDRESS, PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
+      description: "Publishes at once from DRAFT or UNPUBLISHED; staff check it afterwards and may deactivate it. A chair deactivated by staff (REJECTED) can be published again only by staff (409 `CHAIR_DEACTIVATED`). Needs at least one price, the chair's hours and a description (409 `CHAIR_NOT_READY`, `details.missing`: PRICE, HOURS, DESCRIPTION, EXTRA_PRICE). While the address waits for its review, the request is kept (`publishWhenApproved` true, `meta.waitingForAddress` true) and the chair is published automatically when staff approve the address; the owner is notified (CHAIRS_PUBLISHED). Unpublish cancels a waiting request. Texts with phone numbers, emails, links or messenger names are refused (400 `CHAIR_CONTACT_DETAILS`, `details.fields`).",
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(400, 401, 403, 404, 409) },
@@ -727,6 +752,62 @@ export const V1_PATHS: Record<string, JsonObject> = {
       security: signedIn,
       parameters: [idParam("Chair id (UUID)")],
       responses: { "200": { description: "The chair", content: json(dataOf({ $ref: "#/components/schemas/Chair" })) }, ...errors(401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/dentists": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "Search dentists",
+      description:
+        "Public (no sign-in). Dentists with a verified licence and at least one approved, active address of their own clinic; each card shows the addresses that matched. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
+      security: [],
+      parameters: [
+        { name: "q", in: "query", schema: { type: "string", maxLength: 80 } },
+        { name: "area", in: "query", schema: { type: "string", maxLength: 80 } },
+        { name: "specialty", in: "query", schema: { type: "string", enum: ["GENERAL", "ORTHODONTICS", "PERIODONTICS", "SURGERY", "PEDIATRIC"] } },
+        { name: "service", in: "query", schema: { type: "string", description: "Service catalogue code" } },
+        { name: "language", in: "query", schema: { type: "string", description: "ISO 639-1, e.g. en" } },
+        { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 30, default: 10 } },
+      ],
+      responses: {
+        "200": {
+          description: "One page of dentists and the map points of all matches",
+          content: json({
+            type: "object",
+            properties: {
+              data: { type: "object", properties: { items: { type: "array", items: { $ref: "#/components/schemas/DentistCard" } }, pins: { type: "array", items: { $ref: "#/components/schemas/MapPin" } } } },
+              meta: { type: "object", properties: { page: { type: "integer" }, limit: { type: "integer" }, total: { type: "integer" }, totalPages: { type: "integer" }, signedIn: { type: "boolean" } } },
+            },
+          }),
+        },
+        ...errors(400),
+      },
+    },
+  },
+  "/api/v1/dentists/areas": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "Areas with dentists",
+      description: "Public. Municipalities with at least one listed dentist, and how many.",
+      security: [],
+      responses: { "200": { description: "Municipalities", content: json(dataOf({ $ref: "#/components/schemas/DentistAreas" })) } },
+    },
+  },
+  "/api/v1/dentists/{slug}": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "A dentist's public profile",
+      description: "Public. `slug` is the link from the search (`name-<id>`) or the dentist's id. Each listed address with its map point, patient hours and services (prices as in the search). 404 for anyone not listed.",
+      security: [],
+      parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+      responses: {
+        "200": {
+          description: "The profile",
+          content: json({ type: "object", properties: { data: { $ref: "#/components/schemas/PublicDentist" }, meta: { type: "object", properties: { signedIn: { type: "boolean" } } } } }),
+        },
+        ...errors(400, 404),
+      },
     },
   },
   "/api/v1/notifications": {
@@ -950,7 +1031,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Admin – chairs", description: "Verification admins check published chair listings, and deactivate or reactivate them" },
       { name: "Find a chair", description: "Verified dentists search published chairs of other clinics" },
       { name: "Chair rentals", description: "Verified dentists ask to rent a chair by the hour, day or month; clinic owners accept or decline" },
-      { name: "Admin – usernames", description: "Verification admins approve public usernames" },
+      { name: "Find a dentist", description: "Public search and profiles of verified dentists (no sign-in)" },
       { name: "System", description: "Health" },
     ],
     paths: { ...authDocs.paths, ...V1_PATHS },
@@ -987,6 +1068,13 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         SetChairRatesRequest: schema(SetChairRatesRequest, "input"),
         SetCommissionRequest: schema(SetCommissionRequest, "input"),
         Notification: schema(NotificationResponse),
+        SetPinRequest: schema(SetPinRequest),
+        LocateAddressRequest: schema(LocateAddressRequest),
+        MapPoint: schema(MapPointResponse),
+        DentistCard: schema(DentistCardResponse),
+        MapPin: schema(MapPinResponse),
+        PublicDentist: schema(PublicDentistResponse),
+        DentistAreas: schema(AreasResponse),
         UnreadCount: schema(UnreadCountResponse),
         CommissionRate: schema(CommissionRateResponse),
         Commission: schema(CommissionResponse),
@@ -1000,9 +1088,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         Rental: schema(RentalResponse),
         Username: schema(UsernameResponse),
         MyUsername: schema(MyUsernameResponse),
-        UsernameReview: schema(UsernameReviewResponse),
         UsernameRequest: schema(UsernameRequest, "input"),
-        ReviewUsernameRequest: schema(ReviewUsernameRequest),
         CreateClinicRequest: schema(CreateClinicRequest, "input"),
         ClinicNamesRequest: schema(ClinicNamesRequest, "input"),
         LocationRequest: schema(LocationRequest, "input"),

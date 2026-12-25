@@ -31,7 +31,6 @@ export const usernamesService = new UsernamesService({
   usernames: new PrismaUsernamesRepository(),
   audit: auditService,
   runInTransaction,
-  notify: notificationsService,
 });
 
 export const setProfessionalVerification = usersService.setProfessionalVerification.bind(usersService);

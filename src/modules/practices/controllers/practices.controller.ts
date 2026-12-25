@@ -2,9 +2,11 @@ import { IdParams } from "@/platform/validation/id";
 import {
   ClinicNamesRequest,
   CreateClinicRequest,
+  LocateAddressRequest,
   LocationRequest,
   LocationReviewsQuery,
   ReviewLocationRequest,
+  SetPinRequest,
   toClinicResponse,
   toLocationResponse,
   toLocationReviewResponse,
@@ -123,4 +125,26 @@ export const deleteClinic: RouteHandler = async (req, res) => {
   const { id } = parseInput(IdParams, req.query);
   await practicesService.deleteClinic(user, id, metaFromNodeRequest(req));
   res.status(204).end();
+};
+
+/** PUT /api/v1/locations/{id}/pin { latitude, longitude } – owner places the map point → 200 { data: Location } */
+export const setLocationPin: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const point = parseInput(SetPinRequest, req.body);
+  sendData(res, 200, toLocationResponse(await practicesService.setPin(user, id, point, metaFromNodeRequest(req))));
+};
+
+/** POST /api/v1/locations/{id}/pin/locate – owner: find the address on the map again → 200 { data: Location } */
+export const locateLocationAgain: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  sendData(res, 200, toLocationResponse(await practicesService.locateAgain(user, id, metaFromNodeRequest(req))));
+};
+
+/** POST /api/v1/locations/locate { addressLine1, postalCode, municipality } – verified dentist → 200 { data: { latitude, longitude } } */
+export const locateAddress: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const address = parseInput(LocateAddressRequest, req.body);
+  sendData(res, 200, await practicesService.locateAddress(user, address));
 };

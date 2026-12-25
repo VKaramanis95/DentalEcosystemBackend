@@ -4,8 +4,8 @@ import type { Page } from "@/platform/validation/pagination";
 import type { DbClient } from "@/platform/database/transaction";
 import { ChairListing, type ChairListingState, type ChairRateInput } from "@/modules/rent-a-chair/models/chair.model";
 import type { ChairRecord, ChairReviewItem, ChairsRepository, NewChair, PublishedChair, PublishedChairQuery } from "@/modules/rent-a-chair/repositories/chairs.repository";
-import { PublicUsername, type UsernameState } from "@/modules/identity/models/username.model";
-import type { UsernameReviewItem, UsernamesRepository } from "@/modules/identity/repositories/usernames.repository";
+import { PublicUsername } from "@/modules/identity/models/username.model";
+import type { UsernamesRepository } from "@/modules/identity/repositories/usernames.repository";
 import { DentistProfile, type DentistProfileProps } from "@/modules/profiles/models/dentist-profile.model";
 import { Licence, type LicenceProps } from "@/modules/verification/models/licence.model";
 import {
@@ -185,7 +185,8 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   }
   async addLocation(organizationId: string, values: NewLocationValues, ownerId: string, now: Date) {
     const location = Location.fromPersistence({ ...values, id: this.id("loc"), organizationId, createdAt: now, updatedAt: now });
-    this.locations.set(location.id, location);
+    // A copy, like a database row: changing the returned object does not change what is stored.
+    this.locations.set(location.id, Location.fromPersistence(location.toSnapshot()));
     await this.createLink(PracticeLink.owned(ownerId, location.id, now));
     return location;
   }
@@ -195,6 +196,17 @@ export class InMemoryPracticesRepository implements PracticesRepository {
   }
   async saveLocation(location: Location) {
     this.locations.set(location.id, Location.fromPersistence(location.toSnapshot()));
+  }
+  async savePinIfUnchanged(
+    id: string,
+    address: { addressLine1: string; postalCode: string; municipality: string },
+    pin: { latitude: number; longitude: number; source: "AUTO" | "OWNER" },
+  ) {
+    const current = this.locations.get(id)?.toSnapshot();
+    if (!current || current.pinSource !== null || current.addressLine1 !== address.addressLine1 ||
+        current.postalCode !== address.postalCode || current.municipality !== address.municipality) return false;
+    this.locations.set(id, Location.fromPersistence({ ...current, latitude: pin.latitude, longitude: pin.longitude, pinSource: pin.source }));
+    return true;
   }
   /** Chairs at an address; tests that use chairs point this at the chairs fake. */
   chairsAt: (locationId: string) => number = () => 0;
@@ -343,8 +355,6 @@ export class InMemoryChairsRepository implements ChairsRepository {
 
 export class InMemoryUsernamesRepository implements UsernamesRepository {
   readonly records = new Map<string, PublicUsername>();
-  /** Shown in the review list. */
-  readonly users = new Map<string, UsernameReviewItem["user"]>();
 
   async findByUserId(userId: string) {
     const record = this.records.get(userId);
@@ -358,16 +368,6 @@ export class InMemoryUsernamesRepository implements UsernamesRepository {
   }
   async save(record: PublicUsername) {
     this.records.set(record.userId, PublicUsername.fromPersistence(record.toSnapshot()));
-  }
-  async listForReview({ state, skip, take }: { state?: UsernameState; skip: number; take: number }) {
-    const all = [...this.records.values()].filter((record) => !state || record.state === state).sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
-    return {
-      items: all.slice(skip, skip + take).map((record) => ({
-        username: PublicUsername.fromPersistence(record.toSnapshot()),
-        user: this.users.get(record.userId) ?? { id: record.userId, firstName: null, lastName: null, name: record.userId, email: `${record.userId}@example.com`, accountType: "DENTIST" },
-      })),
-      total: all.length,
-    };
   }
 }
 

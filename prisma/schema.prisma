@@ -203,6 +203,12 @@ enum PremisesReviewState {
   REJECTED
 }
 
+/// Where an address's map point came from: found from the address, or placed by the owner on the map.
+enum LocationPinSource {
+  AUTO
+  OWNER
+}
+
 /// How a dentist came to practise at a location (provenance only; the approval state grants access).
 enum PracticeSource {
   OWNED
@@ -271,6 +277,11 @@ model Location {
   phone           String?
   /// Number of chairs at the address, checked in the premises review; the owner lists at most this many.
   chairCount      Int                 @default(1)
+  /// Map point (WGS 84) shown in "Find a dentist" (25 Dec 2026). Found from the address (AUTO) or placed by the owner (OWNER);
+  /// empty until found. An address change clears it so it is found again.
+  latitude        Float?
+  longitude       Float?
+  pinSource       LocationPinSource?
   /// False when the owner took the address off public view; it can be turned on again.
   active          Boolean             @default(true)
   deactivatedAt   DateTime?
@@ -289,6 +300,7 @@ model Location {
 
   @@index([reviewState, submittedAt])
   @@index([postalCode])
+  @@index([municipality])
   @@map("locations")
 }
 
@@ -396,6 +408,8 @@ model ChairListing {
   reviewedBy      User?                  @relation("ChairListingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   rejectionReason String?
   publishedAt     DateTime?
+  /// The owner pressed Publish while the address waited for its review: published as soon as staff approve it (25 Dec 2026).
+  publishWhenApproved Boolean            @default(false)
   facilities      ChairListingFacility[]
   rates           ChairRateVersion[]
   createdAt       DateTime               @default(now())
@@ -467,6 +481,7 @@ model DentistProfile {
   updatedAt   DateTime        @updatedAt
 
   @@index([city, specialty])
+  @@index([specialty])
   @@map("dentist_profiles")
 }
 
@@ -650,6 +665,13 @@ model LocationOpeningHours {
   @@map("location_opening_hours")
 }
 
+/// Who sees a service's price in the public directory.
+enum ServicePriceVisibility {
+  PUBLIC
+  SIGNED_IN
+  HIDDEN
+}
+
 /// A service offered at an address, for patient appointments later (22 Dec 2026).
 /// Either a code from the fixed catalogue or a custom name; duration in minutes and an optional "from" price.
 model LocationService {
@@ -663,6 +685,8 @@ model LocationService {
   durationMinutes Int
   /// Price "from", in cents; null when not shown.
   priceFromMinor  Int?
+  /// Who sees the price in "Find a dentist" (25 Dec 2026): everyone, signed-in users only, or nobody (asked at the practice).
+  priceVisibility ServicePriceVisibility @default(PUBLIC)
   currency        String   @default("EUR")
   position        Int
   createdAt       DateTime @default(now())
