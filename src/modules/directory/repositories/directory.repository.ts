@@ -5,6 +5,7 @@ import {
   DIRECTORY_SCHEDULE_DAYS,
   MAX_MAP_PINS,
   foldText,
+  rentalBlocks,
   rentalSessions,
   type DirectoryDentist,
   type DirectoryLocation,
@@ -62,14 +63,14 @@ const LOCATION_FIELDS = {
   id: true, label: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, timezone: true,
   latitude: true, longitude: true, organization: { select: { publicName: true } },
 } as const;
-const SERVICE_FIELDS = { code: true, customName: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
+const SERVICE_FIELDS = { id: true, code: true, customName: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
 
 type LocationRow = {
   id: string; label: string | null; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string;
   timezone: string; latitude: number | null; longitude: number | null; organization: { publicName: string };
 };
-type ServiceRow = { code: string | null; customName: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number };
-type RentalRow = { startsAt: Date; endsAt: Date; workWeek: unknown; chair: { location: LocationRow } };
+type ServiceRow = { id: string; code: string | null; customName: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number };
+type RentalRow = { id: string; startsAt: Date; endsAt: Date; workWeek: unknown; chair: { location: LocationRow } };
 type DentistRow = {
   id: string;
   dentistProfile: { displayName: string; specialty: string; languages: string[]; biography: string } | null;
@@ -88,6 +89,7 @@ const toService = (row: ServiceRow, locationId: string): DirectoryService => ({
 const toLocation = (row: LocationRow, kind: DirectoryLocation["kind"]): DirectoryLocation => ({
   kind,
   sessions: [],
+  blocks: [],
   id: row.id,
   label: row.label,
   clinicName: row.organization.publicName,
@@ -100,20 +102,26 @@ const toLocation = (row: LocationRow, kind: DirectoryLocation["kind"]): Director
 });
 
 /** Builds one dentist: own addresses with their services, then rented addresses with their days and the dentist's services. */
+/** Stars per dentist (appointment reviews, hidden ones left out). */
+async function ratings(ids: string[], db: DbClient): Promise<Map<string, { average: number | null; count: number }>> {
+  if (!ids.length) return new Map();
+  const rows = await db.appointmentReview.groupBy({ by: ["dentistId"], where: { dentistId: { in: ids }, hidden: false }, _avg: { rating: true }, _count: { _all: true } });
+  return new Map(rows.map((row) => [row.dentistId, { average: row._avg.rating === null ? null : Math.round(row._avg.rating * 10) / 10, count: row._count._all }]));
+}
+
 function toDentist(row: DentistRow, now: Date, until: Date): DirectoryDentist {
   const profile = row.dentistProfile!;
   const own = row.practiceLinks.map((link) => link.location);
-  const sessions = rentalSessions(
-    row.chairRentals.map((rental): RentalSlot => ({
-      locationId: rental.chair.location.id,
-      timezone: rental.chair.location.timezone,
-      startsAt: rental.startsAt,
-      endsAt: rental.endsAt,
-      workWeek: Array.isArray(rental.workWeek) ? (rental.workWeek as OpeningDay[]) : null,
-    })),
-    now,
-    until,
-  );
+  const slots = row.chairRentals.map((rental): RentalSlot => ({
+    rentalId: rental.id,
+    locationId: rental.chair.location.id,
+    timezone: rental.chair.location.timezone,
+    startsAt: rental.startsAt,
+    endsAt: rental.endsAt,
+    workWeek: Array.isArray(rental.workWeek) ? (rental.workWeek as OpeningDay[]) : null,
+  }));
+  const sessions = rentalSessions(slots, now, until);
+  const blocks = rentalBlocks(slots, now, until);
   const ownIds = new Set(own.map((location) => location.id));
   const rented = new Map<string, LocationRow>();
   for (const rental of row.chairRentals) {
@@ -128,12 +136,13 @@ function toDentist(row: DentistRow, now: Date, until: Date): DirectoryDentist {
     biography: profile.biography,
     locations: [
       ...own.map((location) => toLocation(location, "OWN")),
-      ...[...rented.values()].map((location) => ({ ...toLocation(location, "RENTED"), sessions: sessions.get(location.id)! })),
+      ...[...rented.values()].map((location) => ({ ...toLocation(location, "RENTED"), sessions: sessions.get(location.id)!, blocks: blocks.get(location.id) ?? [] })),
     ],
     services: [
       ...own.flatMap((location) => location.services.map((service) => toService(service, location.id))),
       ...[...rented.keys()].flatMap((locationId) => row.dentistServices.map((service) => toService(service, locationId))),
     ],
+    rating: { average: null, count: 0 },
   };
 }
 
@@ -187,7 +196,7 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
       chairRentals: {
         where: rentals,
         orderBy: { startsAt: "asc" as const },
-        select: { startsAt: true, endsAt: true, workWeek: true, chair: { select: { location: { select: LOCATION_FIELDS } } } },
+        select: { id: true, startsAt: true, endsAt: true, workWeek: true, chair: { select: { location: { select: LOCATION_FIELDS } } } },
       },
       dentistServices: { select: SERVICE_FIELDS, orderBy: { position: "asc" as const } },
     };
@@ -233,7 +242,8 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
     const pageIds = ids.slice(skip, skip + take);
 
     const rows = (await db.user.findMany({ where: { id: { in: pageIds } }, select: this.dentistSelect(ownLocation, rentals, false) })) as unknown as DentistRow[];
-    const byId = new Map(rows.map((row) => [row.id, toDentist(row, now, until)]));
+    const stars = await ratings(pageIds, db);
+    const byId = new Map(rows.map((row) => [row.id, { ...toDentist(row, now, until), rating: stars.get(row.id) ?? { average: null, count: 0 } }]));
     const items = pageIds.map((id) => byId.get(id)!).filter((dentist) => dentist && dentist.locations.length);
 
     // Map points of every match (not only this page): own addresses and rented ones.
@@ -287,7 +297,8 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
       }
       hours.set(location.id, [...days.values()]);
     }
-    return { ...toDentist(row as unknown as DentistRow, now, until), hours };
+    const stars = (await ratings([id], db)).get(id) ?? { average: null, count: 0 };
+    return { ...toDentist(row as unknown as DentistRow, now, until), rating: stars, hours };
   }
 
   async areas(now: Date = new Date(), db: DbClient = prisma) {

@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { getHealth } from "@/platform/controllers/health.controller";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

@@ -18,6 +18,11 @@ public profile and the booking always agree.
 - `GET /api/v1/dentists/{slug}/availability?locationId&serviceId&from&days` (public, up to 14 days). `serviceId` is
   the service `id` on the public profile.
 
+- `GET /api/v1/dentists/next-times?ids=a,b,c&service=&days=6` (public, up to 20 dentists): for the search results
+  card, each address of each dentist (`places`, own first) with its first days with free times within two weeks, for
+  the searched service there, else a check-up, else the address's first service (28 Dec 2026). The card shows one tab
+  per address and the days as "from 09:00"; choosing a day opens the profile on that day, through sign-in when needed.
+
 ## Booking
 
 - `POST /api/v1/appointments` `{ dentistId, locationId, serviceId, date, time, note? }`: patient accounts only (403
@@ -41,6 +46,30 @@ Lists: `GET /appointments/mine` (patient) and `GET /appointments/dentist` (denti
 Each response gives local date and times at the address, `cancel.canCancel`, `cancel.lateFrom`, `canComplete`,
 `canMarkNoShow`. The dentist sees the patient's name; no contact details either way (in-app only).
 
+## Time off (28 Dec 2026)
+
+- `GET/POST /api/v1/appointments/time-off`, `DELETE /api/v1/appointments/time-off/{id}` (dentists).
+- Whole days (`startDate`–`endDate`, no times) or set hours (`startTime` on the first day to `endTime`, up to
+  `24:00`, on the last), at one address (`locationId`) or all (null, Europe/Athens). Up to a year.
+- Free times leave it out (with the dentist's visits). Rentals are not changed.
+- Visits already booked in it and not yet started come back as 409 `TIME_OFF_CONFLICTS` (`details.appointments`:
+  date, times, patient, service, clinic). Sent again with `cancelAppointments: true` and a `reason`, they are
+  cancelled by the dentist and the patients told (`data.cause = TIME_OFF`).
+- `meta.places` on the list: the addresses the dentist can choose (as listed in "Find a dentist").
+
+## Reviews (28 Dec 2026)
+
+- `POST /api/v1/appointments/{id}/review { rating 1–5, comment? }`: the patient of a COMPLETED visit, once, within 30
+  days of completion (409 `REVIEW_NOT_ALLOWED`: NOT_COMPLETED, EXPIRED, ALREADY_REVIEWED). The dentist is told.
+- Stars count at once (average and count on the card and profile). The comment, and the dentist's one reply
+  (`POST /reviews/{id}/reply`, again after a rejection), are public only once staff approve them (v2.5: "approved
+  text only"). No editing yet.
+- Public `GET /dentists/{slug}/reviews`: newest first, the reviewer as "Νίκος Α.", approved texts only,
+  `meta.summary` (average, count, stars 1–5). Hidden reviews do not show or count.
+- Staff with verification.review: `GET /reviews/moderation?state=TO_CHECK|HIDDEN|ALL`, `POST /reviews/{id}/moderate`
+  (approve, or reject with a reason the author is told), `POST /reviews/{id}/hide` (with a reason).
+- Appointment responses carry `review.canReview`, `review.deadline` and `review.given`.
+
 ## With other modules
 
 - Practices: upcoming visits block hiding or deleting an address (`APPOINTMENTS`); any past visit blocks deleting it
@@ -53,5 +82,5 @@ Each response gives local date and times at the address, `cancel.canCancel`, `ca
 
 ## Not yet
 
-Rescheduling (consent-based), patient reviews, disputes of a no-show (48 hours), dentist time off, Reserved Capacity
+Rescheduling (consent-based), editing reviews and reporting them, disputes of a no-show (48 hours), Reserved Capacity
 and paid booking plans, reminders.

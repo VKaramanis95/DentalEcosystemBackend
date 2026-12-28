@@ -22,8 +22,8 @@ step A (19 Dec 2026). Chairs are in [chairs.md](../rent-a-chair/chairs.md); open
 | The creator becomes the owner, with an APPROVED `OWNED` link to every address they add | `PracticesRepository.createClinic/addLocation` |
 | After a decline, revoke or withdrawal the dentist may ask again (the same row is reopened) | `PracticeLink.reopen()` |
 | The owner can take an address, or the whole clinic, off public view (`active: false`; its chairs out of Find a chair) and turn it on again; deactivating needs no valid licence, reactivating does. Not while it has appointments with patients or rented chairs (`LOCATION_IN_USE`, `details.blockers`) (20 Dec 2026) | `Location.deactivate()`, `PracticesService.setLocationActive/setClinicActive` |
-| Deleting an address or clinic is permanent and only allowed when nothing is attached: no appointments, rentals or chairs. The clinic's only address cannot be deleted on its own (`LAST_LOCATION`) | `PracticesService.deleteLocation/deleteClinic` |
-| Appointments and chair rentals are checked through `LocationUsageCheck`s that their modules add to the practices container when they are built; none exist yet | `PracticesServiceDeps.usageChecks` |
+| Deleting an address or clinic is permanent and only allowed when nothing is attached: no appointments (upcoming: `APPOINTMENTS`; past, kept as history: `APPOINTMENT_HISTORY`, hide it instead), rentals or chairs. The clinic's only address cannot be deleted on its own (`LAST_LOCATION`) | `PracticesService.deleteLocation/deleteClinic` |
+| Appointments and chair rentals are checked through `LocationUsageCheck`s (`purpose` DEACTIVATE or DELETE) that their modules register (`registerLocationUsageCheck`); every route loads them through `src/composition/wiring.ts` | `PracticesServiceDeps.usageChecks` |
 | Every change is in the audit log (`clinics.*`, `locations.*`, `practices.*`) | `PracticesService` |
 
 ## Endpoints

@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { assignStaffRole } from "@/modules/identity";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

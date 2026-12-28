@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { deleteChair, updateChair } from "@/modules/rent-a-chair";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

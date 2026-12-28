@@ -8,7 +8,13 @@ An arrow means the caller may import the target. An absent edge forbids the depe
 
 ```mermaid
 flowchart TD
-  C[Composition] --> D[Directory]
+  C[Composition] --> A[Appointments]
+  A --> D
+  A --> R
+  A --> P
+  A --> I
+  A --> N[Notifications]
+  C --> D[Directory]
   C --> R[Rent a chair]
   D --> P
   D --> F
@@ -42,6 +48,7 @@ Each business entry point exports its HTTP controllers and the schemas and const
 | [Practices](modules/practices/practices.md) | Organizations, membership, locations, premises approval and practice requests. getOwnedLocation, isLocationOwner, getLocationSummary and assertVerifiedDentist provide access checks and plain data. LocationSummary and PremisesReviewState describe read contracts. The Location class stays private. |
 | [Rent a chair](modules/rent-a-chair/chairs.md) | chairsService handles resources, listings, facilities, price versions, publication, staff review and search. Ownership checks use the practices API. |
 | [Directory](modules/directory/directory.md) | "Find a dentist": public search and profiles (read only). Uses identity's optionalAuth (signed-in visitors see more prices), practices' priceFor and catalogue, profiles' specialties and languages, rent-a-chair's workBlocks (rental days of dentists who rent a chair). |
+| [Appointments](modules/appointments/appointments.md) | Patients book listed dentists instantly; cancel, complete, no-show. Uses directory's getListedDentist (addresses, hours, rental blocks, services), practices' usage check, rent-a-chair's rental-cancelled hook and appointment counts, notifications. |
 | [Notifications](modules/notifications/notifications.md) | The bell for dentists and staff (no dependencies; other modules call its Notifier inside their transaction) and an email outbox for later. |
 
 Platform exposes shared files for database access, transactions, audit actions and recording, environment, validation, pagination, errors, request metadata, mail, logging, CORS and HTTP handling. Authentication middleware belongs to identity. Keep rules for one record on the model and workflows in services. Avoid speculative modules and events.

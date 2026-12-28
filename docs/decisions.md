@@ -109,3 +109,29 @@ A dentist who rents a chair is listed at that address on the days of accepted re
 Renters got lost entering hours, services, prices and durations. Hours already come from the rental; now, on the first
 accepted rental, a renter without services gets the usual services of their specialty (no prices). They edit them on
 the rentals page itself instead of the profile. Rejected: a separate setup wizard (more steps for the same result).
+
+## 2026-12-27 — Patient appointments
+
+Patients book listed dentists themselves, following the v2.5 rules: instant booking (no acceptance), 15-minute steps
+inside the own address's patient hours or the rental's working times, 2 hours' notice, 8 weeks ahead, no double
+booking of a dentist anywhere, 5 upcoming visits per patient. Either side cancels until the start (late within 30
+minutes, with a reason); the dentist marks completed or no-show (after 30 minutes). Cancelling a rental cancels the
+renter's visits at that chair and tells the patients. Addresses with visits are hidden rather than deleted. Not yet:
+rescheduling, reviews, disputes, time off, paid booking plans. Payments and email confirmation stay for later.
+
+## 2026-12-27 — Hooks loaded by every route
+
+Rent-a-chair and appointments register hooks with other modules when their containers load. A Next.js route only
+loads what it imports, so a fresh server process could miss them (e.g. chairs not published when an address is
+approved). Every API route now imports `src/composition/wiring.ts`, which loads both.
+
+## 2026-12-28 — Dentist time off
+
+Dentists close whole days or hours, at one address or all. Booked visits are never cancelled silently: the dentist
+sees them first and cancels them with a reason (patients told), or changes the dates. Rentals stay as they are.
+
+## 2026-12-28 — Patient reviews
+
+One review per completed visit, by its patient, within 30 days; 1–5 stars count at once; comment and the dentist's
+one reply are public after staff approval (v2.5 "approved text only"); reviewer shown as first name and initial;
+staff can hide a review. Editing and reporting reviews are left for later.

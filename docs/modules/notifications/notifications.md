@@ -23,6 +23,13 @@ The bell for dentists and staff, with an email outbox ready for later.
 | RENTAL_CANCELLED | the other side | an accepted rental is cancelled (`data.by` HOST or RENTER) |
 | RENTAL_REVIEWED | the other side | a rating was left (the stars stay hidden until the reader rates too) |
 | RENTAL_BLOCKED | the person cancelling | the 3rd cancellation in 90 days |
+| APPOINTMENT_BOOKED | the dentist | a patient booked (`data.patient`, `data.startsAt`, `data.service`, `data.clinic`) |
+| APPOINTMENT_CONFIRMED | the patient | the booking (`data.dentist`, `data.address`) |
+| APPOINTMENT_CANCELLED | the other side (both when the platform cancels) | `data.by` PATIENT, DENTIST or SYSTEM; `data.cause` RENTAL_CANCELLED when a rental was cancelled |
+| APPOINTMENT_NO_SHOW | the patient | the dentist marked a no-show |
+| REVIEW_RECEIVED | the dentist | a patient reviewed a visit (`data.rating`, `data.service`) |
+| REVIEW_REJECTED | the author | staff did not approve a comment or reply (`data.part`, `data.reason`) |
+| ADMIN_REVIEW_TO_CHECK | staff with verification.review | a comment or reply waits for approval |
 | ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED (ADMIN_USERNAME_REQUESTED: no longer sent) | staff with `verification.review` | something waits for a check |
 
 ## API (signed in, own notifications only)

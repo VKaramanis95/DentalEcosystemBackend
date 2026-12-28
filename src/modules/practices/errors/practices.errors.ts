@@ -51,7 +51,8 @@ export class LocationNotFoundError extends NotFoundError {
  * Things that stop an address from being deactivated or deleted (409 LOCATION_IN_USE, details.blockers):
  * APPOINTMENTS and CHAIR_RENTALS (checked by the modules that own them, once they exist), and for deletion also CHAIRS.
  */
-export type LocationBlocker = "APPOINTMENTS" | "CHAIR_RENTALS" | "CHAIRS";
+/** APPOINTMENT_HISTORY: past visits are kept, so an address with any is hidden instead of deleted. */
+export type LocationBlocker = "APPOINTMENTS" | "APPOINTMENT_HISTORY" | "CHAIR_RENTALS" | "CHAIRS";
 
 export class LocationInUseError extends AppError {
   constructor(blockers: LocationBlocker[], locationId: string) {

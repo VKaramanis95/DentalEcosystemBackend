@@ -101,6 +101,12 @@ model User {
   rentalReviewsReceived  RentalReview[]           @relation("ReviewSubject")
   chairRentalsCancelled  ChairRental[]            @relation("RentalCanceller")
   rentalBlocks           RentalBlock[]
+  appointmentsAsPatient  Appointment[]            @relation("AppointmentPatient")
+  appointmentsAsDentist  Appointment[]            @relation("AppointmentDentist")
+  appointmentsCancelled  Appointment[]            @relation("AppointmentCanceller")
+  timeOff                DentistTimeOff[]
+  reviewsGiven           AppointmentReview[]      @relation("ReviewPatient")
+  reviewsReceived        AppointmentReview[]      @relation("ReviewDentist")
 
   @@index([accountType, status])
   @@map("users")
@@ -297,6 +303,8 @@ model Location {
   chairs          ChairResource[]
   openingHours    LocationOpeningHours[]
   services        LocationService[]
+  appointments    Appointment[]
+  timeOff         DentistTimeOff[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -598,6 +606,7 @@ model ChairRental {
   decidedById    String?
   decidedBy      User?             @relation("RentalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
   reviews        RentalReview[]
+  appointments   Appointment[]
   /// An accepted rental cancelled by either side, at least 48 hours before it starts (22 Dec 2026).
   cancelledAt    DateTime?
   cancelledById  String?
@@ -776,4 +785,118 @@ model Notification {
   @@index([userId, readAt])
   @@index([emailWanted, emailedAt])
   @@map("notifications")
+}
+
+enum AppointmentStatus {
+  CONFIRMED /// booked (instant booking: no acceptance step)
+  COMPLETED /// the dentist marked the visit as done
+  NO_SHOW   /// the dentist marked that the patient did not come (30 minutes after the start at the earliest)
+  CANCELLED
+}
+
+enum AppointmentCanceller {
+  PATIENT
+  DENTIST
+  SYSTEM /// e.g. the dentist's chair rental for that day was cancelled
+}
+
+/// A patient's visit with a dentist at a listed address (27 Dec 2026). Booked at once in a free time of the dentist:
+/// an own address within its patient hours, a rented chair within the rental's working times (`rentalId`). The
+/// dentist is never booked twice at the same time anywhere. Service, duration and price are frozen at booking.
+model Appointment {
+  id               String                @id @default(uuid())
+  patientId        String
+  patient          User                  @relation("AppointmentPatient", fields: [patientId], references: [id], onDelete: Restrict)
+  dentistId        String
+  dentist          User                  @relation("AppointmentDentist", fields: [dentistId], references: [id], onDelete: Restrict)
+  locationId       String
+  location         Location              @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  rentalId         String?
+  rental           ChairRental?          @relation(fields: [rentalId], references: [id], onDelete: SetNull)
+  review           AppointmentReview?
+  serviceCode      String?
+  serviceName      String?
+  durationMinutes  Int
+  priceFromMinor   Int?
+  currency         String                @default("EUR")
+  startsAt         DateTime
+  endsAt           DateTime
+  timezone         String
+  status           AppointmentStatus     @default(CONFIRMED)
+  /// What the patient wrote when booking (no clinical details asked).
+  patientNote      String                @default("")
+  cancelledBy      AppointmentCanceller?
+  cancelledById    String?
+  cancelledByUser  User?                 @relation("AppointmentCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledAt      DateTime?
+  cancelReason     String?
+  /// Cancelled less than 30 minutes before the start (a reason is then required).
+  lateCancellation Boolean               @default(false)
+  /// When the dentist marked it completed or no-show.
+  closedAt         DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([dentistId, startsAt])
+  @@index([patientId, startsAt])
+  @@index([locationId, startsAt])
+  @@index([rentalId])
+  @@map("appointments")
+}
+
+/// Time a dentist takes off (28 Dec 2026): nothing can be booked with them then, at one address or at all of them
+/// (locationId null). Rentals are not changed; only patients' bookings.
+model DentistTimeOff {
+  id         String    @id @default(uuid())
+  dentistId  String
+  dentist    User      @relation(fields: [dentistId], references: [id], onDelete: Cascade)
+  locationId String?
+  location   Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  startsAt   DateTime
+  endsAt     DateTime
+  /// The zone the dentist entered the dates in (the address's, or Europe/Athens for all addresses).
+  timezone   String
+  note       String    @default("")
+  createdAt  DateTime  @default(now())
+
+  @@index([dentistId, endsAt])
+  @@index([locationId])
+  @@map("dentist_time_off")
+}
+
+enum ReviewTextState {
+  NONE     /// no text
+  PENDING  /// waiting for staff (text is public only once approved)
+  APPROVED
+  REJECTED
+}
+
+/// A patient's review of a completed visit (28 Dec 2026): one per visit, within 30 days, 1–5 stars counted at once;
+/// the comment and the dentist's one reply are public only once staff approve them. Staff can hide a review.
+model AppointmentReview {
+  id                  String          @id @default(uuid())
+  appointmentId       String          @unique
+  appointment         Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patientId           String
+  patient             User            @relation("ReviewPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  dentistId           String
+  dentist             User            @relation("ReviewDentist", fields: [dentistId], references: [id], onDelete: Cascade)
+  rating              Int
+  comment             String          @default("")
+  commentState        ReviewTextState @default(NONE)
+  commentRejectReason String?
+  reply               String          @default("")
+  replyState          ReviewTextState @default(NONE)
+  replyRejectReason   String?
+  repliedAt           DateTime?
+  hidden              Boolean         @default(false)
+  hiddenReason        String?
+  hiddenAt            DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([dentistId, createdAt])
+  @@index([commentState])
+  @@index([replyState])
+  @@map("appointment_reviews")
 }

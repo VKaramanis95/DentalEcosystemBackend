@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { listUsers } from "@/modules/identity";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

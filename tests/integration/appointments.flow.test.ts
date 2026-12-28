@@ -9,7 +9,7 @@ const { prisma } = await import("@/platform/database/db");
 const { usersService } = await import("@/modules/identity");
 const { practicesService, locationDetailsService, giveHours } = await import("../helpers/practices");
 const { getPublicDentist } = await import("@/modules/directory");
-const { appointmentsService, getAvailability } = await import("@/modules/appointments");
+const { appointmentsService, getAvailability, getNextTimes } = await import("@/modules/appointments");
 const { chairsService, rentalsService } = await import("@/modules/rent-a-chair");
 const { addDays, zonedDate } = await import("@/platform/utils/zoned-time");
 
@@ -28,6 +28,7 @@ async function cleanUp(): Promise<void> {
   const users = await prisma.user.findMany({ where: { email: { endsWith: DOMAIN } }, select: { id: true } });
   const ids = users.map((user: { id: string }) => user.id);
   await prisma.appointment.deleteMany({ where: { OR: [{ patientId: { in: ids } }, { dentistId: { in: ids } }] } });
+  await prisma.dentistTimeOff.deleteMany({ where: { dentistId: { in: ids } } });
   await prisma.auditLog.deleteMany({ where: { actorUserId: { in: ids } } });
   await prisma.organization.deleteMany({ where: { createdById: { in: ids } } });
   await prisma.user.deleteMany({ where: { id: { in: ids } } });
@@ -72,6 +73,13 @@ describe("appointments flow", () => {
     expect(free.body.data.days[0].times.slice(0, 3)).toEqual(["09:00", "09:15", "09:30"]);
     expect(free.body.data.days[0].times.at(-1)).toBe("12:30");
 
+    // The results card shows the first free times (here: the check-up at the owner's address).
+    const cards = await call(getNextTimes, { ids: `${ownerId},${patientId}` });
+    expect(cards.body.data).toHaveLength(1);
+    expect(cards.body.data[0].places).toHaveLength(1);
+    expect(cards.body.data[0].places[0]).toMatchObject({ locationId, kind: "OWN", clinicName: "Smile Μαρούσι", service: { id: serviceId, code: "CHECKUP" } });
+    expect(cards.body.data[0].places[0].days).toHaveLength(6);
+
     // Two patients ask for the same time at once: one gets it.
     const booking = { dentistId: ownerId, locationId, serviceId, date: day, time: "09:00" };
     const results = await Promise.allSettled([
@@ -82,6 +90,20 @@ describe("appointments flow", () => {
     expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "SLOT_NOT_AVAILABLE" } });
     const after = await call(getAvailability, { slug: ownerId, locationId, serviceId, from: day, days: "1" });
     expect(after.body.data.days[0].times.slice(0, 2)).toEqual(["09:30", "09:45"]);
+
+    // Time off: a visit booked the next day is listed first, then cancelled with a reason; the day is closed.
+    const nextDay = addDays(day, 1);
+    const thirdId = await createUser("third", { accountType: "PATIENT" });
+    await appointmentsService.book(await load(thirdId), { ...booking, date: nextDay, time: "10:00" });
+    const wholeDay = { locationId, startDate: nextDay, endDate: nextDay };
+    await expect(appointmentsService.addTimeOff(await load(ownerId), wholeDay)).rejects.toMatchObject({ code: "TIME_OFF_CONFLICTS", details: { appointments: [{ start: "10:00" }] } });
+    const off = await appointmentsService.addTimeOff(await load(ownerId), { ...wholeDay, cancelAppointments: true, reason: "Άδεια" });
+    expect(off.appointmentsCancelled).toBe(1);
+    const thirdTold = await prisma.notification.findMany({ where: { userId: thirdId }, orderBy: { createdAt: "asc" } });
+    expect(thirdTold.map((item) => [item.type, (item.data as { cause?: string } | null)?.cause ?? null])).toEqual([["APPOINTMENT_CONFIRMED", null], ["APPOINTMENT_CANCELLED", "TIME_OFF"]]);
+    expect((await call(getAvailability, { slug: ownerId, locationId, serviceId, from: nextDay, days: "1" })).body.data.days[0].times).toEqual([]);
+    await appointmentsService.removeTimeOff(await load(ownerId), off.timeOff.id);
+    expect((await call(getAvailability, { slug: ownerId, locationId, serviceId, from: nextDay, days: "1" })).body.data.days[0].times).toHaveLength(15);
 
     // Upcoming visits block hiding the address; the dentist sees the visit with the patient's name.
     await expect(practicesService.setLocationActive(await load(ownerId), locationId, false)).rejects.toMatchObject({ code: "LOCATION_IN_USE", details: { blockers: ["APPOINTMENTS"] } });
@@ -122,6 +144,6 @@ describe("appointments flow", () => {
     await appointmentsService.cancel(await load(patientOfFirst), first.id, null);
     await expect(practicesService.setLocationActive(await load(ownerId), locationId, false)).resolves.toBeTruthy();
     const ownerDentistTold = await prisma.notification.findMany({ where: { userId: ownerId, type: { startsWith: "APPOINTMENT" } } });
-    expect(ownerDentistTold.map((item: { type: string }) => item.type).sort()).toEqual(["APPOINTMENT_BOOKED", "APPOINTMENT_CANCELLED"]);
+    expect(ownerDentistTold.map((item: { type: string }) => item.type).sort()).toEqual(["APPOINTMENT_BOOKED", "APPOINTMENT_BOOKED", "APPOINTMENT_CANCELLED"]);
   });
 });

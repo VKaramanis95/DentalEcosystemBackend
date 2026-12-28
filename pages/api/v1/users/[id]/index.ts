@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { deleteUser, getUser } from "@/modules/identity";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

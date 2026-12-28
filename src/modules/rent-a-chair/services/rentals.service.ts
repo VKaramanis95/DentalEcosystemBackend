@@ -51,8 +51,23 @@ export interface RentalRequestInput {
   message?: string;
 }
 
+/**
+ * Runs inside the cancellation transaction of an accepted rental (e.g. appointments cancels the renter's patient visits
+ * at that chair and tells the patients). Returns how many visits it cancelled.
+ */
+export type RentalCancelledHandler = (
+  rental: { id: string; renterId: string },
+  context: { actorId: string; side: RentalSide; reason: string | null },
+  db: TransactionClient,
+) => Promise<number>;
+
+/** Upcoming patient visits per rental (the renter's appointments at that chair), for the rental cards. */
+export type RentalAppointmentsCounter = (rentalIds: string[], db?: DbClient) => Promise<Map<string, number>>;
+
 /** A rental with its ratings and both people's rating so far. */
 export interface RentalDetails extends RentalView {
+  /** Upcoming patient visits booked with the renter at this chair (cancelling the rental cancels them). */
+  appointments: number;
   reviews: ReviewProps[];
   /** The renter's visible ratings as a renter. */
   renterRating: RatingSummary;
@@ -91,6 +106,19 @@ export interface RentalListRequest extends PageRequest {
  */
 export class RentalsService {
   constructor(private readonly deps: RentalsServiceDeps) {}
+
+  private readonly cancelledHandlers: RentalCancelledHandler[] = [];
+  private appointmentsCounter: RentalAppointmentsCounter | null = null;
+
+  /** Another module reacts to a cancelled rental (inside its transaction). */
+  onRentalCancelled(handler: RentalCancelledHandler): void {
+    this.cancelledHandlers.push(handler);
+  }
+
+  /** Another module counts the patient visits that depend on rentals. */
+  countAppointmentsWith(counter: RentalAppointmentsCounter): void {
+    this.appointmentsCounter = counter;
+  }
 
   private now(): Date {
     return this.deps.now?.() ?? new Date();
@@ -251,8 +279,9 @@ export class RentalsService {
    * person on the same side within 90 days blocks that side for 14 days: a renter cannot send requests, a host has
    * every chair hidden from Find a chair. Rentals already accepted stay as they are.
    */
-  async cancel(user: User, rentalId: string, reason: string | null, meta: Partial<RequestMeta> = {}): Promise<{ view: RentalDetails; standing: SideStanding }> {
+  async cancel(user: User, rentalId: string, reason: string | null, meta: Partial<RequestMeta> = {}): Promise<{ view: RentalDetails; standing: SideStanding; appointmentsCancelled: number }> {
     const now = this.now();
+    let appointmentsCancelled = 0;
     const side = await this.deps.runInTransaction(async (tx) => {
       const rental = await this.deps.rentals.findById(rentalId, tx);
       if (!rental) throw new RentalNotFoundError();
@@ -264,9 +293,13 @@ export class RentalsService {
       }
       rental.cancel(side, user.id, now, reason);
       await this.deps.rentals.save(rental, tx);
-      await this.audit(AUDIT_ACTIONS.rentalCancelled, user.id, rental.id, meta, { side }, tx);
+      // The renter's patient visits at this chair are cancelled with it, and the patients told.
+      for (const handler of this.cancelledHandlers) {
+        appointmentsCancelled += await handler({ id: rental.id, renterId: rental.renterId }, { actorId: user.id, side, reason: reason?.trim() || null }, tx);
+      }
+      await this.audit(AUDIT_ACTIONS.rentalCancelled, user.id, rental.id, meta, { side, appointmentsCancelled }, tx);
       // The other side hears about it.
-      await this.notifyRental(rental.toSnapshot(), side === "RENTER" ? "HOST" : "RENTER", "RENTAL_CANCELLED", tx, { by: side, reason: reason?.trim() || null });
+      await this.notifyRental(rental.toSnapshot(), side === "RENTER" ? "HOST" : "RENTER", "RENTAL_CANCELLED", tx, { by: side, reason: reason?.trim() || null, appointmentsCancelled });
       const count = await this.deps.rentals.countCancellations(user.id, side, this.windowStart(now), tx);
       if (count >= CANCEL_LIMIT) {
         const until = new Date(now.getTime() + BLOCK_DAYS * 86_400_000);
@@ -281,7 +314,7 @@ export class RentalsService {
       return side;
     });
     const standing = await this.standing(user);
-    return { view: await this.details(rentalId), standing: side === "RENTER" ? standing.renter : standing.host };
+    return { view: await this.details(rentalId), standing: side === "RENTER" ? standing.renter : standing.host, appointmentsCancelled };
   }
 
   /** How many cancellations the user made on each side within 90 days, and any block in force. */
@@ -355,16 +388,18 @@ export class RentalsService {
   private async enrich(views: RentalView[]): Promise<RentalDetails[]> {
     const now = this.now();
     const hostOf = (view: RentalView) => view.rental.toSnapshot().decidedById ?? view.owners[0]?.id ?? null;
-    const [reviews, renterRatings, hostRatings] = await Promise.all([
+    const [reviews, renterRatings, hostRatings, appointments] = await Promise.all([
       this.deps.reviews.listForRentals(views.map((view) => view.rental.id)),
       this.deps.reviews.ratings(views.map((view) => view.rental.renterId), "RENTER", now),
       this.deps.reviews.ratings(views.map(hostOf).filter((id): id is string => Boolean(id)), "HOST", now),
+      this.appointmentsCounter ? this.appointmentsCounter(views.map((view) => view.rental.id)) : Promise.resolve(new Map<string, number>()),
     ]);
     return views.map((view) => {
       const hostId = hostOf(view);
       return {
         ...view,
         reviews: reviews.filter((review) => review.rentalId === view.rental.id),
+        appointments: appointments.get(view.rental.id) ?? 0,
         renterRating: renterRatings.get(view.rental.renterId) ?? NO_RATING,
         hostId,
         hostRating: (hostId && hostRatings.get(hostId)) || NO_RATING,

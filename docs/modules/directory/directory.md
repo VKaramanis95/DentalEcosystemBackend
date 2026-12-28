@@ -72,3 +72,13 @@ never asked: they come from the rental. The renter checks and changes the servic
 Each map point carries `kind` (OWN / RENTED), `addressLine1`, `languages` and, for renters, `nextSession` (their next
 day there). The site shows one marker per practice with the number of dentists; choosing it opens a window listing
 them (own practice first, then renters with their next day), each linking to their profile.
+
+## For booking (27 Dec 2026)
+
+Each service on the profile carries its `id` (address service, or the dentist's own service at a rented chair).
+Internally each rented address also carries its rental blocks (UTC, with the rental id), which appointments uses for
+free times; `getListedDentist(id)` gives the whole profile or null.
+
+## Ratings (28 Dec 2026)
+
+Cards and profiles carry `rating { average, count }` from patients' appointment reviews (hidden ones left out).

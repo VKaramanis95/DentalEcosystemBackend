@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { listDentistAreas } from "@/modules/directory";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

@@ -26,11 +26,26 @@ export const NOTIFICATION_TYPES = {
   RENTAL_CANCELLED: { email: true },
   RENTAL_REVIEWED: { email: false },
   RENTAL_BLOCKED: { email: true },
+  // Patient appointments (data: startsAt, service, clinic; never contact details)
+  /** To the dentist: a patient booked (data.patient = name). */
+  APPOINTMENT_BOOKED: { email: true },
+  /** To the patient: the booking is confirmed (data.dentist, data.address). */
+  APPOINTMENT_CONFIRMED: { email: true },
+  /** To the other side (data.by PATIENT | DENTIST | SYSTEM, data.reason, data.cause RENTAL_CANCELLED). */
+  APPOINTMENT_CANCELLED: { email: true },
+  /** To the patient: the dentist marked that they did not come. */
+  APPOINTMENT_NO_SHOW: { email: true },
+  /** To the dentist: a patient reviewed a visit (data.rating, data.service). */
+  REVIEW_RECEIVED: { email: true },
+  /** To the author: staff did not approve the text (data.part COMMENT | REPLY, data.reason). */
+  REVIEW_REJECTED: { email: true },
   // Staff: something waits for a check
   ADMIN_LICENCE_SUBMITTED: { email: false },
   ADMIN_LOCATION_SUBMITTED: { email: false },
   ADMIN_CHAIR_PUBLISHED: { email: false },
   ADMIN_USERNAME_REQUESTED: { email: false },
+  /** To staff: a review comment or a reply waits for approval (data.part). */
+  ADMIN_REVIEW_TO_CHECK: { email: false },
 } as const;
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
 export const NOTIFICATION_TYPE_NAMES = Object.keys(NOTIFICATION_TYPES) as NotificationType[];
@@ -73,5 +88,8 @@ export const NOTIFICATION_LINKS = {
   myClinics: "/dashboard/dentist/locations?view=mine",
   chairRequests: "/dashboard/dentist/locations?view=owner",
   myRentals: "/dashboard/dentist/locations?view=rentals",
+  dentistAppointments: "/dashboard/dentist/appointments",
+  patientAppointments: "/dashboard/client/appointments",
+  dentistReviews: "/dashboard/dentist/appointments?view=reviews",
   adminVerification: "/admin/verification",
 } as const;

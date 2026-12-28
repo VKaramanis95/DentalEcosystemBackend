@@ -1,5 +1,6 @@
 import { buildPageMeta, toSkipTake, type PageMeta } from "@/platform/validation/pagination";
 import { NotFoundError } from "@/platform/errors/app.errors";
+import type { DbClient } from "@/platform/database/transaction";
 import type { ServiceCode } from "@/modules/practices";
 import { idFromSlug, parseArea, type DirectoryDentist, type DirectoryProfile } from "../models/directory.model";
 import type { DirectoryRepository, MapPin } from "../repositories/directory.repository";
@@ -32,6 +33,11 @@ export class DirectoryService {
     const dentist = id ? await this.deps.directory.findDentist(id) : null;
     if (!dentist) throw new NotFoundError("Dentist");
     return dentist;
+  }
+
+  /** A listed dentist by id with their addresses, hours, rental blocks and services, or null (for booking). */
+  listed(id: string, now?: Date, db?: DbClient): Promise<DirectoryProfile | null> {
+    return this.deps.directory.findDentist(id, now, db);
   }
 
   areas() {

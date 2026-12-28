@@ -12,7 +12,10 @@ import {
   noShowFrom,
 } from "../models/appointment.model";
 import { MAX_AVAILABILITY_DAYS, localClock } from "../models/availability.model";
-import type { Availability } from "../services/appointments.service";
+import type { Availability, NextTimes, TimeOffPlace, TimeOffView } from "../services/appointments.service";
+import { MAX_TIME_OFF_NOTE, localTimeOff } from "../models/time-off.model";
+import { MAX_REVIEW_TEXT, REVIEW_TEXT_STATES, reviewDeadline } from "../models/review.model";
+import type { RatingSummary, ReviewView } from "../repositories/reviews.repository";
 import type { AppointmentView } from "../repositories/appointments.repository";
 
 const isRealDate = (value: string) => {
@@ -42,6 +45,43 @@ export const AvailabilityResponse = z.object({
 });
 
 export const toAvailabilityResponse = (value: Availability): z.infer<typeof AvailabilityResponse> => value;
+
+/** GET /api/v1/dentists/next-times?ids=a,b,c&service=CLEANING&days=3 (up to 20 dentists: one results page) */
+export const NextTimesQuery = z.object({
+  ids: z
+    .string()
+    .transform((value) => value.split(",").map((id) => id.trim()).filter(Boolean))
+    .pipe(z.array(z.uuid()).min(1).max(20)),
+  service: z.enum(SERVICE_CODES).optional(),
+  days: z.coerce.number().int().min(1).max(6).default(6),
+});
+
+export const NextTimesResponse = z.array(
+  z.object({
+    dentistId: z.uuid(),
+    /** Each address (own first, then rented chairs), with the card's service there and its first days with free times. */
+    places: z.array(
+      z.object({
+        locationId: z.uuid(),
+        kind: z.enum(["OWN", "RENTED"]),
+        clinicName: z.string(),
+        addressLine1: z.string(),
+        postalCode: z.string(),
+        municipality: z.string(),
+        service: z.object({ id: z.uuid(), code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable(), durationMinutes: z.number().int() }),
+        timezone: z.string(),
+        /** Empty when nothing is free in the next two weeks. */
+        days: z.array(z.object({ date: z.string(), times: z.array(z.string()) })),
+      }),
+    ),
+  }),
+);
+
+export const toNextTimesResponse = (items: NextTimes[]): z.infer<typeof NextTimesResponse> =>
+  items.map((item) => ({
+    dentistId: item.dentistId,
+    places: item.places.map((place) => ({ ...place, service: { ...place.service, code: place.service.code as (typeof SERVICE_CODES)[number] | null } })),
+  }));
 
 /** POST /api/v1/appointments */
 export const BookAppointmentRequest = z.object({
@@ -101,6 +141,12 @@ export const AppointmentResponse = z.object({
   canComplete: z.boolean(),
   canMarkNoShow: z.boolean(),
   noShowFrom: z.iso.datetime(),
+  /** The patient's review: possible once completed, for 30 days (`deadline`), once. */
+  review: z.object({
+    canReview: z.boolean(),
+    deadline: z.iso.datetime().nullable(),
+    given: z.object({ id: z.uuid(), rating: z.number().int(), commentState: z.enum(REVIEW_TEXT_STATES) }).nullable(),
+  }),
 });
 export type AppointmentResponse = z.infer<typeof AppointmentResponse>;
 
@@ -132,5 +178,159 @@ export function toAppointmentResponse(view: AppointmentView, viewerId: string, n
     canComplete: isDentist && a.canComplete(now),
     canMarkNoShow: isDentist && a.canMarkNoShow(now),
     noShowFrom: noShowFrom(p.startsAt).toISOString(),
+    review: {
+      canReview: !isDentist && p.status === "COMPLETED" && Boolean(p.closedAt) && !view.review && now.getTime() <= reviewDeadline(p.closedAt!).getTime(),
+      deadline: p.status === "COMPLETED" && p.closedAt ? reviewDeadline(p.closedAt).toISOString() : null,
+      given: view.review ? { id: view.review.id, rating: view.review.rating, commentState: view.review.commentState as (typeof REVIEW_TEXT_STATES)[number] } : null,
+    },
   };
 }
+
+// ── Time off ─────────────────────────────────────────────
+
+const ClockOrEnd = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, "Use HH:MM.");
+
+/** POST /api/v1/appointments/time-off – whole days (no times) or set hours, at one address or (no locationId) all. */
+export const TimeOffRequest = z
+  .object({
+    locationId: z.uuid().nullish(),
+    startDate: LocalDate,
+    endDate: LocalDate,
+    startTime: LocalTime.nullish(),
+    endTime: ClockOrEnd.nullish(),
+    note: z.string().max(MAX_TIME_OFF_NOTE).default(""),
+    /** Cancel the visits booked in that time (they come back in a 409 TIME_OFF_CONFLICTS first); needs a reason. */
+    cancelAppointments: z.boolean().default(false),
+    reason: z.string().max(MAX_CANCEL_REASON).nullish(),
+  })
+  .refine((value) => Boolean(value.startTime) === Boolean(value.endTime), { message: "Give both times, or neither for whole days.", path: ["endTime"] })
+  .refine((value) => value.endDate >= value.startDate, { message: "The last day is before the first.", path: ["endDate"] });
+
+const TimeOffPlaceResponse = z.object({ locationId: z.uuid(), kind: z.enum(["OWN", "RENTED"]), clinicName: z.string(), municipality: z.string() });
+
+export const TimeOffResponse = z.object({
+  id: z.uuid(),
+  /** Null: all addresses. */
+  locationId: z.uuid().nullable(),
+  place: TimeOffPlaceResponse.nullable(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  timezone: z.string(),
+  /** As entered: an end at midnight is "24:00" of the last day; `allDay` for whole days. */
+  local: z.object({ startDate: z.string(), startTime: z.string(), endDate: z.string(), endTime: z.string(), allDay: z.boolean() }),
+  note: z.string(),
+});
+
+const toPlace = (place: TimeOffPlace) => ({ locationId: place.locationId, kind: place.kind, clinicName: place.clinicName, municipality: place.municipality });
+
+export const toTimeOffResponse = (item: TimeOffView): z.infer<typeof TimeOffResponse> => ({
+  id: item.id,
+  locationId: item.locationId,
+  place: item.place ? toPlace(item.place) : null,
+  startsAt: item.startsAt.toISOString(),
+  endsAt: item.endsAt.toISOString(),
+  timezone: item.timezone,
+  local: localTimeOff(item.startsAt, item.endsAt, item.timezone),
+  note: item.note,
+});
+
+/** GET /api/v1/appointments/time-off: meta.places = the addresses time off can be taken at. */
+export const TimeOffPlacesMeta = z.array(TimeOffPlaceResponse);
+export const toTimeOffPlaces = (places: TimeOffPlace[]) => places.map(toPlace);
+
+// ── Reviews ──────────────────────────────────────────────
+
+/** POST /api/v1/appointments/{id}/review */
+export const CreateReviewRequest = z.object({
+  rating: z.number().int().min(1).max(5),
+  /** Optional; shown once staff approve it. No clinical details, phone numbers, emails or links. */
+  comment: z.string().max(MAX_REVIEW_TEXT).default(""),
+});
+
+/** POST /api/v1/reviews/{id}/reply */
+export const ReplyReviewRequest = z.object({ reply: z.string().trim().min(1).max(MAX_REVIEW_TEXT) });
+
+/** POST /api/v1/reviews/{id}/moderate (staff) */
+export const ModerateReviewRequest = z
+  .object({ part: z.enum(["COMMENT", "REPLY"]), decision: z.enum(["APPROVED", "REJECTED"]), reason: z.string().max(MAX_CANCEL_REASON).nullish() })
+  .refine((value) => value.decision === "APPROVED" || Boolean(value.reason?.trim()), { message: "Give a reason.", path: ["reason"] });
+
+/** POST /api/v1/reviews/{id}/hide (staff) */
+export const HideReviewRequest = z
+  .object({ hidden: z.boolean(), reason: z.string().max(MAX_CANCEL_REASON).nullish() })
+  .refine((value) => !value.hidden || Boolean(value.reason?.trim()), { message: "Give a reason.", path: ["reason"] });
+
+/** GET /api/v1/reviews/moderation?state=TO_CHECK|HIDDEN|ALL */
+export const ModerationQuery = paginationQuery(["createdAt"]).extend({ state: z.enum(["TO_CHECK", "HIDDEN", "ALL"]).default("TO_CHECK") });
+
+/** GET /api/v1/reviews/received and /api/v1/dentists/{slug}/reviews */
+export const ReviewsPageQuery = paginationQuery(["createdAt"]);
+
+export const RatingSummaryResponse = z.object({
+  /** One decimal; null with no reviews. Hidden reviews do not count. */
+  average: z.number().nullable(),
+  count: z.number().int(),
+  /** Reviews with 1…5 stars. */
+  stars: z.array(z.number().int()).length(5),
+});
+export const toRatingSummary = (summary: RatingSummary): z.infer<typeof RatingSummaryResponse> => ({ ...summary, stars: [...summary.stars] });
+
+const VisitResponse = z.object({ date: z.string(), serviceCode: z.enum(SERVICE_CODES).nullable(), serviceName: z.string().nullable(), clinicName: z.string() });
+const visitOf = (view: ReviewView) => ({
+  date: zonedDate(view.visit.startsAt, view.visit.timezone),
+  serviceCode: view.visit.serviceCode as (typeof SERVICE_CODES)[number] | null,
+  serviceName: view.visit.serviceName,
+  clinicName: view.visit.clinicName,
+});
+
+/** What the public sees: the abbreviated name, stars, and only approved texts. */
+export const PublicReviewResponse = z.object({
+  id: z.uuid(),
+  rating: z.number().int(),
+  author: z.string(),
+  createdAt: z.iso.datetime(),
+  visit: VisitResponse,
+  comment: z.string().nullable(),
+  reply: z.string().nullable(),
+});
+
+export const toPublicReview = (view: ReviewView): z.infer<typeof PublicReviewResponse> => {
+  const p = view.review.toSnapshot();
+  return {
+    id: p.id,
+    rating: p.rating,
+    author: view.author,
+    createdAt: p.createdAt.toISOString(),
+    visit: visitOf(view),
+    comment: p.commentState === "APPROVED" ? p.comment : null,
+    reply: p.replyState === "APPROVED" ? p.reply : null,
+  };
+};
+
+const TextPart = z.object({ text: z.string(), state: z.enum(REVIEW_TEXT_STATES), rejectReason: z.string().nullable() });
+
+/** For the dentist (their reviews) and staff (moderation): texts with their states. */
+export const ReviewResponse = PublicReviewResponse.extend({
+  comment: TextPart,
+  reply: TextPart.extend({ at: z.iso.datetime().nullable() }),
+  dentist: z.object({ id: z.uuid(), displayName: z.string() }),
+  hidden: z.object({ hidden: z.boolean(), reason: z.string().nullable(), at: z.iso.datetime().nullable() }),
+  /** The dentist can write (again, after a rejection) the reply. */
+  canReply: z.boolean(),
+});
+
+export const toReviewResponse = (view: ReviewView): z.infer<typeof ReviewResponse> => {
+  const p = view.review.toSnapshot();
+  return {
+    id: p.id,
+    rating: p.rating,
+    author: view.author,
+    createdAt: p.createdAt.toISOString(),
+    visit: visitOf(view),
+    comment: { text: p.comment, state: p.commentState, rejectReason: p.commentRejectReason },
+    reply: { text: p.reply, state: p.replyState, rejectReason: p.replyRejectReason, at: p.repliedAt?.toISOString() ?? null },
+    dentist: view.dentist,
+    hidden: { hidden: p.hidden, reason: p.hiddenReason, at: p.hiddenAt?.toISOString() ?? null },
+    canReply: view.review.canReply(),
+  };
+};

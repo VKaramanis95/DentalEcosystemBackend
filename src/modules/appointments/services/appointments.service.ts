@@ -9,6 +9,7 @@ import type { DbClient, TransactionClient } from "@/platform/database/transactio
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
 import { daysBetween, zonedDate, zonedToUtc } from "@/platform/utils/zoned-time";
 import { MAX_UPCOMING_PER_PATIENT, type Appointment, type AppointmentCanceller } from "../models/appointment.model";
+import { DEFAULT_TIME_ZONE, timeOffSpan, type TimeOffInput, type TimeOffProps } from "../models/time-off.model";
 import {
   MAX_AVAILABILITY_DAYS,
   bookingRange,
@@ -17,6 +18,7 @@ import {
   localDates,
   ownWindows,
   rentedWindows,
+  localClock as clockAt,
   slotsByDate,
   type FreeSlot,
 } from "../models/availability.model";
@@ -28,6 +30,11 @@ import {
   PatientsOnlyError,
   SlotNotAvailableError,
   TooManyAppointmentsError,
+  AppointmentReasonRequiredError,
+  TimeOffConflictError,
+  TimeOffDentistsOnlyError,
+  TimeOffInPastError,
+  TimeOffNotFoundError,
 } from "../errors/appointments.errors";
 import type { AppointmentScope, AppointmentView, AppointmentsRepository } from "../repositories/appointments.repository";
 
@@ -68,6 +75,29 @@ export interface BookingInput {
   note?: string;
 }
 
+/** One address on the "Find a dentist" card with its first days with free times, for the card's service there. */
+export interface NextTimesPlace {
+  locationId: string;
+  kind: "OWN" | "RENTED";
+  clinicName: string;
+  addressLine1: string;
+  postalCode: string;
+  municipality: string;
+  service: { id: string; code: string | null; customName: string | null; durationMinutes: number };
+  timezone: string;
+  /** The first days with free times within two weeks (empty when none), each with its free starts. */
+  days: { date: string; times: string[] }[];
+}
+
+/** A dentist's addresses on the card (as the profile orders them: own first, then rented), each with its times. */
+export interface NextTimes {
+  dentistId: string;
+  places: NextTimesPlace[];
+}
+
+/** How far the card looks for free times, and how many days with free times it shows. */
+export const NEXT_TIMES_LOOKAHEAD_DAYS = MAX_AVAILABILITY_DAYS;
+
 interface BookingOption {
   location: DirectoryLocation;
   service: DirectoryService;
@@ -102,6 +132,41 @@ export class AppointmentsService {
     const dates = localDates(first, days);
     const slots = days ? await this.slots(profile, option, dates, now) : [];
     return { timezone: timeZone, durationMinutes: option.service.durationMinutes, firstDate, lastDate, days: slotsByDate(slots, dates, timeZone) };
+  }
+
+  /**
+   * Public, for the search results: for each address of each dentist, the first days with free times (up to `days` of
+   * them, within two weeks) for the card's service there – the one searched for, else a check-up, else the address's
+   * first. Unknown or unlisted dentists are left out.
+   */
+  async nextTimes(ids: string[], options: { service?: string; days: number }): Promise<NextTimes[]> {
+    const now = this.now();
+    const results = await Promise.all(
+      [...new Set(ids)].map(async (id): Promise<NextTimes | null> => {
+        const profile = await this.deps.listedDentist(id, now);
+        if (!profile) return null;
+        const places: NextTimesPlace[] = [];
+        for (const location of profile.locations) {
+          const service = cardService(profile.services.filter((item) => item.locationId === location.id), options.service);
+          if (!service) continue;
+          const dates = localDates(zonedDate(new Date(bookingRange(now).earliest), location.timezone), NEXT_TIMES_LOOKAHEAD_DAYS);
+          const slots = await this.slots(profile, { location, service }, dates, now);
+          places.push({
+            locationId: location.id,
+            kind: location.kind,
+            clinicName: location.clinicName,
+            addressLine1: location.addressLine1,
+            postalCode: location.postalCode,
+            municipality: location.municipality,
+            service: { id: service.id, code: service.code, customName: service.customName, durationMinutes: service.durationMinutes },
+            timezone: location.timezone,
+            days: slotsByDate(slots, dates, location.timezone).filter((day) => day.times.length).slice(0, options.days),
+          });
+        }
+        return { dentistId: profile.id, places };
+      }),
+    );
+    return results.filter((item): item is NextTimes => item !== null);
   }
 
   /** A patient books a free start; confirmed at once. Both sides are told. */
@@ -243,6 +308,80 @@ export class AppointmentsService {
     return this.deps.appointments.countUpcomingByRental(rentalIds, this.now(), db);
   }
 
+  // ── Time off ─────────────────────────────────────────────
+
+  /** The dentist's time off not yet over, and the addresses they can take it at (as listed in "Find a dentist"). */
+  async listTimeOff(user: User): Promise<{ items: TimeOffView[]; places: TimeOffPlace[] }> {
+    if (user.accountType !== "DENTIST") throw new TimeOffDentistsOnlyError();
+    const now = this.now();
+    const [items, profile] = await Promise.all([this.deps.appointments.listTimeOff(user.id, now), this.deps.listedDentist(user.id, now)]);
+    const places = (profile?.locations ?? []).map((location) => ({ locationId: location.id, kind: location.kind, clinicName: location.clinicName, municipality: location.municipality, timezone: location.timezone }));
+    return { items: items.map((item) => withPlace(item, places)), places };
+  }
+
+  /**
+   * Adds time off. Visits already booked in it (not yet started) are listed in a 409 TIME_OFF_CONFLICTS; with
+   * `cancelAppointments` and a reason they are cancelled by the dentist and the patients told.
+   */
+  async addTimeOff(user: User, input: TimeOffInput & { cancelAppointments?: boolean; reason?: string | null }, meta: Partial<RequestMeta> = {}): Promise<{ timeOff: TimeOffView; appointmentsCancelled: number }> {
+    if (user.accountType !== "DENTIST") throw new TimeOffDentistsOnlyError();
+    const now = this.now();
+    const reason = input.reason?.trim() || null;
+    if (reason && containsContactDetails(reason)) throw new AppointmentContactDetailsError();
+    const note = (input.note ?? "").trim();
+    if (note && containsContactDetails(note)) throw new AppointmentContactDetailsError();
+    return this.deps.runInTransaction(async (tx) => {
+      await this.deps.appointments.lockUsers([user.id], tx);
+      const profile = await this.deps.listedDentist(user.id, now, tx);
+      const places = (profile?.locations ?? []).map((location) => ({ locationId: location.id, kind: location.kind, clinicName: location.clinicName, municipality: location.municipality, timezone: location.timezone }));
+      const locationId = input.locationId ?? null;
+      const place = locationId ? places.find((item) => item.locationId === locationId) : null;
+      if (locationId && !place) throw new BookingOptionNotFoundError("LOCATION");
+      const timeZone = place?.timezone ?? DEFAULT_TIME_ZONE;
+      const { startsAt, endsAt } = timeOffSpan(input, timeZone);
+      if (endsAt.getTime() <= now.getTime()) throw new TimeOffInPastError();
+
+      const booked = await this.deps.appointments.confirmedOverlapping(user.id, locationId, startsAt, endsAt, now, tx);
+      if (booked.length && !input.cancelAppointments) {
+        throw new TimeOffConflictError(
+          booked.map((view) => {
+            const p = view.appointment.toSnapshot();
+            return {
+              id: p.id,
+              date: zonedDate(p.startsAt, p.timezone),
+              start: clockAt(p.startsAt.getTime(), p.timezone),
+              end: clockAt(p.endsAt.getTime(), p.timezone),
+              patient: view.patient.name,
+              service: p.serviceCode ?? p.serviceName,
+              clinicName: view.place.clinicName,
+            };
+          }),
+        );
+      }
+      if (booked.length && !reason) throw new AppointmentReasonRequiredError();
+      for (const view of booked) {
+        const appointment = view.appointment;
+        appointment.cancel("DENTIST", user.id, now, reason);
+        await this.deps.appointments.save(appointment, tx);
+        await this.audit(AUDIT_ACTIONS.appointmentCancelled, user.id, appointment.id, meta, { by: "DENTIST", cause: "TIME_OFF" }, tx);
+        await this.notifyCancelled(appointment, "DENTIST", reason, "TIME_OFF", tx);
+      }
+      const timeOff = await this.deps.appointments.addTimeOff({ dentistId: user.id, locationId, startsAt, endsAt, timezone: timeZone, note }, tx);
+      await this.audit(AUDIT_ACTIONS.timeOffAdded, user.id, timeOff.id, meta, { locationId, appointmentsCancelled: booked.length }, tx, "dentist_time_off");
+      return { timeOff: withPlace(timeOff, places), appointmentsCancelled: booked.length };
+    });
+  }
+
+  /** Removes the dentist's own time off (its times can be booked again). */
+  async removeTimeOff(user: User, id: string, meta: Partial<RequestMeta> = {}): Promise<void> {
+    const timeOff = await this.deps.appointments.findTimeOff(id);
+    if (!timeOff || timeOff.dentistId !== user.id) throw new TimeOffNotFoundError();
+    await this.deps.runInTransaction(async (tx) => {
+      await this.deps.appointments.removeTimeOff(id, tx);
+      await this.audit(AUDIT_ACTIONS.timeOffRemoved, user.id, id, meta, {}, tx, "dentist_time_off");
+    });
+  }
+
   // ── Helpers ─────────────────────────────────────────────
 
   /** The address and service asked for, as "Find a dentist" lists them. */
@@ -262,8 +401,13 @@ export class AppointmentsService {
       // Starts fall on these dates; a visit may run past midnight when the window does (e.g. a rental until 02:00).
       .filter((window) => window.startsAt < span.until.getTime() && window.endsAt > span.from.getTime())
       .map((window) => ({ ...window, startsAt: Math.max(window.startsAt, span.from.getTime()) }));
-    const busy = await this.deps.appointments.busy(profile.id, span.from, new Date(span.until.getTime() + 86_400_000), db);
-    return freeSlots(windows, busy, option.service.durationMinutes, bookingRange(now)).filter((slot) => slot.startsAt < span.until.getTime());
+    const until = new Date(span.until.getTime() + 86_400_000);
+    // Taken: every confirmed visit of the dentist anywhere, and their time off here or at all addresses.
+    const [visits, timeOff] = await Promise.all([
+      this.deps.appointments.busy(profile.id, span.from, until, db),
+      this.deps.appointments.timeOffAt(profile.id, option.location.id, span.from, until, db),
+    ]);
+    return freeSlots(windows, [...visits, ...timeOff], option.service.durationMinutes, bookingRange(now)).filter((slot) => slot.startsAt < span.until.getTime());
   }
 
   private async participant(user: User, id: string, db: DbClient): Promise<Appointment> {
@@ -290,10 +434,29 @@ export class AppointmentsService {
     await this.deps.notify?.toUsers([userId], { type, link, data }, db);
   }
 
-  private audit(action: AuditAction, actorUserId: string, id: string, meta: Partial<RequestMeta>, metadata: AuditMetadata, db: DbClient): Promise<void> {
-    return this.deps.audit.record({ action, entityType: "appointment", entityId: id, actorUserId, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata }, db);
+  private audit(action: AuditAction, actorUserId: string, id: string, meta: Partial<RequestMeta>, metadata: AuditMetadata, db: DbClient, entityType = "appointment"): Promise<void> {
+    return this.deps.audit.record({ action, entityType, entityId: id, actorUserId, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata }, db);
   }
 }
+
+/** The card's service at one address: the searched one, else a check-up, else the address's first. */
+function cardService(services: readonly DirectoryService[], searched?: string): DirectoryService | null {
+  const withCode = (code: string) => services.find((service) => service.code === code);
+  return (searched ? withCode(searched) : undefined) ?? withCode("CHECKUP") ?? [...services].sort((a, b) => a.position - b.position)[0] ?? null;
+}
+
+export interface TimeOffPlace {
+  locationId: string;
+  kind: "OWN" | "RENTED";
+  clinicName: string;
+  municipality: string;
+  timezone: string;
+}
+
+/** Time off with the address it is at (null: all addresses, or one no longer listed). */
+export type TimeOffView = TimeOffProps & { place: TimeOffPlace | null };
+
+const withPlace = (item: TimeOffProps, places: TimeOffPlace[]): TimeOffView => ({ ...item, place: places.find((place) => place.locationId === item.locationId) ?? null });
 
 const patientName = (user: User): string => [user.firstName, user.lastName].filter(Boolean).join(" ") || user.name;
 

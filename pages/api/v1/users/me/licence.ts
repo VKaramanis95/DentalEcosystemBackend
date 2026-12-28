@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { getMyLicence, submitMyLicence } from "@/modules/verification";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

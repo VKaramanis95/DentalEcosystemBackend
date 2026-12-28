@@ -38,7 +38,10 @@ import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder
  * Asks another module whether an address is still in use (e.g. appointments with patients, rented chairs).
  * Returns the blockers it found; none = free. Modules that own such data add a check in the composition.
  */
-export type LocationUsageCheck = (locationId: string, db: DbClient) => Promise<LocationBlocker[]>;
+export type LocationUsageCheck = (locationId: string, db: DbClient, purpose: LocationUsePurpose) => Promise<LocationBlocker[]>;
+
+/** Hiding an address keeps its records; deleting it removes the row, so anything that refers to it must be gone. */
+export type LocationUsePurpose = "DEACTIVATE" | "DELETE";
 
 /**
  * Runs inside the review transaction when staff approve an address (e.g. rent-a-chair publishes the chairs waiting
@@ -281,15 +284,15 @@ export class PracticesService {
   }
 
   /** Appointments, rentals and other uses reported by other modules. */
-  private async activeUse(locationId: string, db: DbClient): Promise<LocationBlocker[]> {
+  private async activeUse(locationId: string, db: DbClient, purpose: LocationUsePurpose = "DEACTIVATE"): Promise<LocationBlocker[]> {
     const checks = [...(this.deps.usageChecks ?? []), ...this.addedUsageChecks];
-    const found = await Promise.all(checks.map((check) => check(locationId, db)));
+    const found = await Promise.all(checks.map((check) => check(locationId, db, purpose)));
     return [...new Set(found.flat())];
   }
 
   /** Everything that stops a deletion: active use (appointments, rentals) and chairs. */
   private async deleteBlockers(locationId: string, db: DbClient): Promise<LocationBlocker[]> {
-    const blockers = await this.activeUse(locationId, db);
+    const blockers = await this.activeUse(locationId, db, "DELETE");
     if ((await this.deps.practices.countChairs(locationId, db)) > 0) blockers.push("CHAIRS");
     return blockers;
   }

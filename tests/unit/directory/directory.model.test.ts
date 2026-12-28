@@ -5,7 +5,7 @@ import { priceFor } from "@/modules/practices";
 
 const ID = "3f2b8c1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f";
 const service = (values: Partial<DirectoryService>): DirectoryService => ({
-  locationId: "A", code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC", position: 0, ...values,
+  id: "s1", locationId: "A", code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC", position: 0, ...values,
 });
 
 describe("directory model", () => {
@@ -62,7 +62,7 @@ describe("directory model", () => {
   it("lists each service once on the card, and the services of one address with prices", () => {
     const services = [service({ position: 0 }), service({ locationId: "B", position: 0 }), service({ code: null, customName: "Όψεις πορσελάνης", position: 1 })];
     expect(serviceNames(services)).toEqual([{ code: "CLEANING", customName: null }, { code: null, customName: "Όψεις πορσελάνης" }]);
-    expect(servicesAt(services, "B", false)).toEqual([{ code: "CLEANING", customName: null, durationMinutes: 45, price: { access: "VISIBLE", priceFromMinor: 4000 } }]);
+    expect(servicesAt(services, "B", false)).toEqual([{ id: "s1", code: "CLEANING", customName: null, durationMinutes: 45, price: { access: "VISIBLE", priceFromMinor: 4000 } }]);
   });
 });
 
@@ -94,7 +94,7 @@ describe("rental days in the directory", () => {
 
   it("finds the next working day across rented addresses", () => {
     const location = (id: string, sessions: { date: string; intervals: { opens: string; closes: string }[] }[]) => ({
-      kind: "RENTED" as const, sessions, id, label: null, clinicName: "C", addressLine1: "x", addressLine2: null, postalCode: "15125", municipality: id, timezone: TZ, pin: null,
+      kind: "RENTED" as const, sessions, id, label: null, clinicName: "C", addressLine1: "x", addressLine2: null, postalCode: "15125", municipality: id, timezone: TZ, pin: null, blocks: [],
     });
     expect(nextSession([location("Μαρούσι", [{ date: "2027-01-14", intervals: [{ opens: "09:00", closes: "15:00" }] }]), location("Αθήνα", [{ date: "2027-01-12", intervals: [{ opens: "17:00", closes: "21:00" }] }])]))
       .toMatchObject({ date: "2027-01-12", municipality: "Αθήνα", intervals: [{ opens: "17:00" }] });

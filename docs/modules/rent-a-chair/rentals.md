@@ -55,6 +55,7 @@ Not yet: payments and the Flexible fee, cancelling an accepted rental, calendars
   - host: every chair of theirs is hidden from Find a chair and takes no requests. Rentals already accepted stay.
 - `GET /api/v1/rentals/standing` shows the count and any block for each side; `POST /api/v1/rentals/{id}/cancel` returns it in `meta.standing`.
 - Audit: `rentals.cancelled`, `rentals.blocked`.
+- The renter's upcoming patient visits at that chair are cancelled with it and the patients told (27 Dec 2026, see [appointments](../appointments/appointments.md)); `appointments` on each rental shows how many there are, `meta.appointmentsCancelled` how many were cancelled.
 - Payments and refunds are not part of this yet.
 
 ## Hours: each chair has its own (23 Dec 2026)

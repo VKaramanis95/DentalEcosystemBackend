@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { AppointmentsService } from "@/modules/appointments/services/appointments.service";
 import { Appointment, type AppointmentProps, type NewAppointment } from "@/modules/appointments/models/appointment.model";
+import type { TimeOffProps } from "@/modules/appointments/models/time-off.model";
 import type { AppointmentListQuery, AppointmentView, AppointmentsRepository } from "@/modules/appointments/repositories/appointments.repository";
 import { toAppointmentResponse } from "@/modules/appointments/dtos/appointments.dto";
 import type { DirectoryProfile } from "@/modules/directory";
@@ -23,7 +24,7 @@ const place = (id: string, kind: "OWN" | "RENTED") => ({
 });
 
 const profile = (): DirectoryProfile => ({
-  id: DENTIST_ID, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL", languages: ["el"], biography: "",
+  id: DENTIST_ID, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL", languages: ["el"], biography: "", rating: { average: null, count: 0 },
   locations: [place(OWN, "OWN"), place(RENTED, "RENTED")],
   services: [
     { id: SERVICE, locationId: OWN, code: "CHECKUP", customName: null, durationMinutes: 30, priceFromMinor: 3000, priceVisibility: "PUBLIC", position: 0 },
@@ -58,6 +59,7 @@ class InMemoryAppointments implements AppointmentsRepository {
       dentist: { id: row.dentistId, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL" },
       patient: { id: row.patientId, name: "Νίκος Ασθενής" },
       place: { locationId: row.locationId, kind: row.rentalId ? "RENTED" : "OWN", clinicName: "Smile", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι" },
+      review: null,
     };
   }
   async list(query: AppointmentListQuery) {
@@ -84,6 +86,30 @@ class InMemoryAppointments implements AppointmentsRepository {
   }
   async upcomingForRental(rentalId: string, now: Date) {
     return this.rows.filter((row) => row.rentalId === rentalId && row.status === "CONFIRMED" && row.startsAt > now).map((row) => Appointment.fromProps(row));
+  }
+  async confirmedOverlapping(dentistId: string, locationId: string | null, from: Date, until: Date, now: Date) {
+    const rows = this.rows.filter((row) => row.dentistId === dentistId && row.status === "CONFIRMED" && row.startsAt < until && row.startsAt > now && row.endsAt > from && (!locationId || row.locationId === locationId));
+    return (await Promise.all(rows.map((row) => this.findView(row.id)))) as AppointmentView[];
+  }
+  timeOff: TimeOffProps[] = [];
+  async addTimeOff(props: Omit<TimeOffProps, "id" | "createdAt">) {
+    const row = { ...props, id: `t${this.timeOff.length + 1}`, createdAt: NOW };
+    this.timeOff.push(row);
+    return row;
+  }
+  async listTimeOff(dentistId: string, now: Date) {
+    return this.timeOff.filter((row) => row.dentistId === dentistId && row.endsAt > now);
+  }
+  async findTimeOff(id: string) {
+    return this.timeOff.find((row) => row.id === id) ?? null;
+  }
+  async removeTimeOff(id: string) {
+    this.timeOff = this.timeOff.filter((row) => row.id !== id);
+  }
+  async timeOffAt(dentistId: string, locationId: string, from: Date, until: Date) {
+    return this.timeOff
+      .filter((row) => row.dentistId === dentistId && row.startsAt < until && row.endsAt > from && (row.locationId === null || row.locationId === locationId))
+      .map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
   }
   async countUpcomingByRental(rentalIds: string[], now: Date) {
     const counts = new Map<string, number>();
@@ -133,6 +159,21 @@ describe("AppointmentsService", () => {
     await expect(service.availability(DENTIST_ID, { locationId: OWN, serviceId: MINE, days: 1 })).rejects.toMatchObject({ code: "BOOKING_NOT_FOUND", details: { reason: "SERVICE" } });
     listed = null;
     await expect(service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, days: 1 })).rejects.toMatchObject({ details: { reason: "DENTIST" } });
+  });
+
+  it("gives each card its addresses with their first days with free times, for the searched service, else a check-up", async () => {
+    await service.book(patient, booking); // 09:00 taken
+    const [card, ...rest] = await service.nextTimes([DENTIST_ID, "99999999-9999-4999-8999-999999999999"], { service: "CLEANING", days: 6 });
+    expect(rest).toEqual([]);
+    expect(card!.places.map((place) => [place.locationId, place.kind, place.service.id])).toEqual([[OWN, "OWN", SERVICE], [RENTED, "RENTED", MINE]]);
+    // Own address: only Tuesdays, the two within two weeks; the first starts after the 09:00–09:30 visit.
+    expect(card!.places[0]!.days.map((day) => day.date)).toEqual(["2027-01-12", "2027-01-19"]);
+    expect(card!.places[0]!.days[0]!.times[0]).toBe("09:30");
+    // Rented chair: the rental day, with the custom service offered there.
+    expect(card!.places[1]).toMatchObject({ clinicName: "Host Clinic", service: { customName: "Λεύκανση" }, days: [{ date: "2027-01-13", times: ["09:00", "09:15", "09:30", "09:45", "10:00"] }] });
+    expect((await service.nextTimes([DENTIST_ID], { days: 1 }))[0]!.places[0]!.days).toHaveLength(1);
+    listed = { ...profile(), services: [], locations: [] };
+    expect(await service.nextTimes([DENTIST_ID], { days: 6 })).toEqual([{ dentistId: DENTIST_ID, places: [] }]);
   });
 
   it("books instantly, freezes the service and tells both sides", async () => {
@@ -195,6 +236,41 @@ describe("AppointmentsService", () => {
     await service.markNoShow(dentist, third.appointment.id);
     expect(notifier.sent.at(-1)).toMatchObject({ userId: PATIENT_ID, type: "APPOINTMENT_NO_SHOW" });
     expect((await service.listForDentist(dentist, "past", { page: 1, limit: 20 })).meta.total).toBe(3);
+  });
+
+  it("takes time off: its times cannot be booked, booked visits are listed first and cancelled only on request", async () => {
+    const tuesday = { startDate: "2027-01-12", endDate: "2027-01-12", startTime: "10:00", endTime: "11:00" };
+    await expect(service.addTimeOff(patient, tuesday)).rejects.toMatchObject({ code: "TIME_OFF_DENTISTS_ONLY" });
+    const added = await service.addTimeOff(dentist, { ...tuesday, locationId: OWN, note: "Σεμινάριο" });
+    expect(added).toMatchObject({ appointmentsCancelled: 0, timeOff: { locationId: OWN, timezone: "Europe/Athens", note: "Σεμινάριο", place: { clinicName: "Smile" } } });
+    expect(added.timeOff.startsAt).toEqual(new Date("2027-01-12T08:00:00Z"));
+    const free = await service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, from: "2027-01-12", days: 1 });
+    expect(free.days[0]!.times).toEqual(["09:00", "09:15", "09:30"]);
+
+    // A whole day at all addresses with a visit booked: 409 with the visit, then cancelled with a reason.
+    await service.book(patient, { ...booking, date: "2027-01-19" });
+    const allDay = { startDate: "2027-01-19", endDate: "2027-01-19" };
+    await expect(service.addTimeOff(dentist, allDay)).rejects.toMatchObject({
+      code: "TIME_OFF_CONFLICTS",
+      details: { appointments: [{ date: "2027-01-19", start: "09:00", end: "09:30", patient: "Νίκος Ασθενής", service: "CHECKUP" }] },
+    });
+    await expect(service.addTimeOff(dentist, { ...allDay, cancelAppointments: true })).rejects.toMatchObject({ code: "APPOINTMENT_REASON_REQUIRED" });
+    notifier.sent = [];
+    const second = await service.addTimeOff(dentist, { ...allDay, cancelAppointments: true, reason: "Άδεια" });
+    expect(second).toMatchObject({ appointmentsCancelled: 1, timeOff: { locationId: null, place: null } });
+    expect(repo.rows.find((row) => row.startsAt.toISOString() === "2027-01-19T07:00:00.000Z")).toMatchObject({ status: "CANCELLED", cancelledBy: "DENTIST", cancelReason: "Άδεια" });
+    expect(notifier.sent).toEqual([expect.objectContaining({ userId: PATIENT_ID, type: "APPOINTMENT_CANCELLED", data: expect.objectContaining({ cause: "TIME_OFF" }) })]);
+    // The rented chair is closed too (all addresses) on that day, not on others.
+    expect((await service.nextTimes([DENTIST_ID], { days: 6 }))[0]!.places[0]!.days.map((day) => day.date)).not.toContain("2027-01-19");
+
+    const listed = await service.listTimeOff(dentist);
+    expect(listed.items.map((item) => item.id)).toEqual([added.timeOff.id, second.timeOff.id]);
+    expect(listed.places.map((place) => place.locationId)).toEqual([OWN, RENTED]);
+    await expect(service.removeTimeOff(patient, added.timeOff.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await service.removeTimeOff(dentist, added.timeOff.id);
+    expect((await service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, from: "2027-01-12", days: 1 })).days[0]!.times).toHaveLength(7);
+    await expect(service.addTimeOff(dentist, { startDate: "2027-01-01", endDate: "2027-01-02" })).rejects.toMatchObject({ code: "TIME_OFF_IN_PAST" });
+    await expect(service.addTimeOff(dentist, { ...tuesday, locationId: "88888888-8888-4888-8888-888888888888" })).rejects.toMatchObject({ code: "BOOKING_NOT_FOUND" });
   });
 
   it("cancels the renter's visits with a cancelled rental, tells the patients, and reports address use", async () => {

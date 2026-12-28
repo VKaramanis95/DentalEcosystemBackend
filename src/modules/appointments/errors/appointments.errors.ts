@@ -61,3 +61,60 @@ export class AppointmentContactDetailsError extends AppError {
     super("APPOINTMENT_CONTACT_DETAILS", "Remove phone numbers, emails and links from the note.", 400);
   }
 }
+
+/** Time off for dentists only (403). */
+export class TimeOffDentistsOnlyError extends AppError {
+  constructor() {
+    super("TIME_OFF_DENTISTS_ONLY", "Only dentists can add time off.", 403);
+  }
+}
+
+/** The dates or times do not make a span (400, details.reason TIME, END_BEFORE_START, TOO_LONG). */
+export class TimeOffInvalidError extends AppError {
+  constructor(reason: string) {
+    super("TIME_OFF_INVALID", "Check the dates and times of the time off.", 400, { reason });
+  }
+}
+
+/** The time off is over already (400). */
+export class TimeOffInPastError extends AppError {
+  constructor() {
+    super("TIME_OFF_IN_PAST", "This time off is already over.", 400);
+  }
+}
+
+/**
+ * Patients have booked in that time (409, details.appointments): send again with cancelAppointments and a reason to
+ * cancel them (the patients are told), or change the dates.
+ */
+export class TimeOffConflictError extends AppError {
+  constructor(appointments: { id: string; date: string; start: string; end: string; patient: string; service: string | null; clinicName: string }[]) {
+    super("TIME_OFF_CONFLICTS", "Patients have appointments in this time.", 409, { appointments });
+  }
+}
+
+export class TimeOffNotFoundError extends NotFoundError {
+  constructor() {
+    super("Time off");
+  }
+}
+
+export class ReviewNotFoundError extends NotFoundError {
+  constructor() {
+    super("Review");
+  }
+}
+
+/** Only the patient of a completed visit, within 30 days, once (409, details.reason NOT_COMPLETED, EXPIRED, ALREADY_REVIEWED). */
+export class ReviewNotAllowedError extends AppError {
+  constructor(reason: "NOT_COMPLETED" | "EXPIRED" | "ALREADY_REVIEWED") {
+    super("REVIEW_NOT_ALLOWED", "This visit cannot be reviewed.", 409, { reason });
+  }
+}
+
+/** Not possible for the review now (409, details.reason HIDDEN, ALREADY_REPLIED, NOT_PENDING, REASON_REQUIRED). */
+export class ReviewStateError extends AppError {
+  constructor(reason: string) {
+    super("REVIEW_STATE", "This is not possible for this review now.", reason === "REASON_REQUIRED" ? 400 : 409, { reason });
+  }
+}

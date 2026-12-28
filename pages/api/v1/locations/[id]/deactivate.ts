@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { deactivateLocation } from "@/modules/practices";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

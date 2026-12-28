@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { setUserVerification } from "@/modules/identity";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

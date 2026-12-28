@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { getServiceCatalog } from "@/modules/practices";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

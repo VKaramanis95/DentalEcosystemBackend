@@ -2,6 +2,7 @@ import { prisma } from "@/platform/database/db";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import { Appointment, type AppointmentProps, type AppointmentStatus, type NewAppointment } from "../models/appointment.model";
 import type { BusyTime } from "../models/availability.model";
+import type { TimeOffProps } from "../models/time-off.model";
 
 /** A visit with what each side sees of the other and of the place. */
 export interface AppointmentView {
@@ -9,6 +10,8 @@ export interface AppointmentView {
   dentist: { id: string; displayName: string; specialty: string | null };
   patient: { id: string; name: string };
   place: { locationId: string; kind: "OWN" | "RENTED"; clinicName: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string };
+  /** The patient's review of this visit, if any. */
+  review: { id: string; rating: number; commentState: string } | null;
 }
 
 export type AppointmentScope = "upcoming" | "past";
@@ -42,6 +45,17 @@ export interface AppointmentsRepository {
   /** Confirmed visits still to come that use this rental. */
   upcomingForRental(rentalId: string, now: Date, db?: DbClient): Promise<Appointment[]>;
   countUpcomingByRental(rentalIds: string[], now: Date, db?: DbClient): Promise<Map<string, number>>;
+  /** Confirmed visits of the dentist not yet started that overlap [from, until), at the address or (null) anywhere. */
+  confirmedOverlapping(dentistId: string, locationId: string | null, from: Date, until: Date, now: Date, db?: DbClient): Promise<AppointmentView[]>;
+
+  // Time off
+  addTimeOff(props: Omit<TimeOffProps, "id" | "createdAt">, db?: DbClient): Promise<TimeOffProps>;
+  /** Time off not yet over, soonest first. */
+  listTimeOff(dentistId: string, now: Date, db?: DbClient): Promise<TimeOffProps[]>;
+  findTimeOff(id: string, db?: DbClient): Promise<TimeOffProps | null>;
+  removeTimeOff(id: string, db?: DbClient): Promise<void>;
+  /** The dentist's time off overlapping [from, until) that applies at the address (its own and all-address time off). */
+  timeOffAt(dentistId: string, locationId: string, from: Date, until: Date, db?: DbClient): Promise<BusyTime[]>;
 }
 
 type Row = AppointmentProps;
@@ -54,15 +68,17 @@ const VIEW_SELECT = {
   dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true, specialty: true } } } },
   patient: { select: { id: true, name: true, firstName: true, lastName: true } },
   location: { select: { id: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, organization: { select: { publicName: true } } } },
+  review: { select: { id: true, rating: true, commentState: true } },
 } as const;
 
 type ViewRow = Row & {
   dentist: { id: string; name: string; dentistProfile: { displayName: string; specialty: string } | null };
   patient: { id: string; name: string; firstName: string | null; lastName: string | null };
   location: { id: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string; organization: { publicName: string } };
+  review: { id: string; rating: number; commentState: string } | null;
 };
 
-const PROPS_SELECT = Object.fromEntries(Object.entries(VIEW_SELECT).filter(([key]) => !["dentist", "patient", "location"].includes(key))) as Record<keyof Row, true>;
+const PROPS_SELECT = Object.fromEntries(Object.entries(VIEW_SELECT).filter(([key]) => !["dentist", "patient", "location", "review"].includes(key))) as Record<keyof Row, true>;
 
 const toAppointment = (row: Row): Appointment => Appointment.fromProps({ ...row, status: row.status as AppointmentStatus });
 
@@ -79,6 +95,7 @@ const toView = (row: ViewRow): AppointmentView => ({
     postalCode: row.location.postalCode,
     municipality: row.location.municipality,
   },
+  review: row.review,
 });
 
 const scopeWhere = (scope: AppointmentScope, now: Date) =>
@@ -153,6 +170,39 @@ export class PrismaAppointmentsRepository implements AppointmentsRepository {
   async upcomingForRental(rentalId: string, now: Date, db: DbClient = prisma): Promise<Appointment[]> {
     const rows = await db.appointment.findMany({ where: { rentalId, status: "CONFIRMED", startsAt: { gt: now } }, select: PROPS_SELECT, orderBy: { startsAt: "asc" } });
     return (rows as Row[]).map(toAppointment);
+  }
+
+  async confirmedOverlapping(dentistId: string, locationId: string | null, from: Date, until: Date, now: Date, db: DbClient = prisma): Promise<AppointmentView[]> {
+    const rows = await db.appointment.findMany({
+      where: { dentistId, status: "CONFIRMED", startsAt: { lt: until, gt: now }, endsAt: { gt: from }, ...(locationId ? { locationId } : {}) },
+      select: VIEW_SELECT,
+      orderBy: { startsAt: "asc" },
+    });
+    return (rows as unknown as ViewRow[]).map(toView);
+  }
+
+  async addTimeOff(props: Omit<TimeOffProps, "id" | "createdAt">, db: DbClient = prisma): Promise<TimeOffProps> {
+    return db.dentistTimeOff.create({ data: props });
+  }
+
+  async listTimeOff(dentistId: string, now: Date, db: DbClient = prisma): Promise<TimeOffProps[]> {
+    return db.dentistTimeOff.findMany({ where: { dentistId, endsAt: { gt: now } }, orderBy: { startsAt: "asc" } });
+  }
+
+  async findTimeOff(id: string, db: DbClient = prisma): Promise<TimeOffProps | null> {
+    return db.dentistTimeOff.findUnique({ where: { id } });
+  }
+
+  async removeTimeOff(id: string, db: DbClient = prisma): Promise<void> {
+    await db.dentistTimeOff.delete({ where: { id } });
+  }
+
+  async timeOffAt(dentistId: string, locationId: string, from: Date, until: Date, db: DbClient = prisma): Promise<BusyTime[]> {
+    const rows = await db.dentistTimeOff.findMany({
+      where: { dentistId, startsAt: { lt: until }, endsAt: { gt: from }, OR: [{ locationId }, { locationId: null }] },
+      select: { startsAt: true, endsAt: true },
+    });
+    return rows.map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
   }
 
   async countUpcomingByRental(rentalIds: string[], now: Date, db: DbClient = prisma): Promise<Map<string, number>> {

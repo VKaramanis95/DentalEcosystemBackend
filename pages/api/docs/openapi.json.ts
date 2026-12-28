@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { getOpenApiDocument } from "@/composition/docs.controller";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

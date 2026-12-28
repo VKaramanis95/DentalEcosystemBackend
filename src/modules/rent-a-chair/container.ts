@@ -45,3 +45,8 @@ registerLocationUsageCheck(async (locationId, db) => ((await rentalsService.hasA
 
 // When staff approve an address, the chairs whose owner already pressed Publish go live (practices calls; rent-a-chair acts).
 registerLocationApprovedHandler((locationId, context, db) => chairsService.publishAfterAddressApproval(locationId, context, db));
+
+/** appointments: cancel the renter's patient visits when a rental is cancelled (inside its transaction). */
+export const registerRentalCancelledHandler = rentalsService.onRentalCancelled.bind(rentalsService);
+/** appointments: how many upcoming visits depend on each rental. */
+export const registerRentalAppointmentsCounter = rentalsService.countAppointmentsWith.bind(rentalsService);

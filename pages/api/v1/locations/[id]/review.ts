@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { reviewLocation } from "@/modules/practices";
 import { apiRoute } from "@/platform/middleware/api-handler";
 

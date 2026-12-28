@@ -3,8 +3,29 @@ import { metaFromNodeRequest } from "@/platform/utils/request-meta";
 import { parseInput, sendData, type RouteHandler } from "@/platform/middleware/api-handler";
 import { requireAuth } from "@/modules/identity";
 import { z } from "zod";
-import { appointmentsService } from "../container";
-import { AppointmentListQuery, AvailabilityQuery, BookAppointmentRequest, CancelAppointmentRequest, toAppointmentResponse, toAvailabilityResponse } from "../dtos/appointments.dto";
+import { appointmentsService, reviewsService } from "../container";
+import {
+  AppointmentListQuery,
+  AvailabilityQuery,
+  BookAppointmentRequest,
+  CancelAppointmentRequest,
+  NextTimesQuery,
+  TimeOffRequest,
+  CreateReviewRequest,
+  HideReviewRequest,
+  ModerateReviewRequest,
+  ModerationQuery,
+  ReplyReviewRequest,
+  ReviewsPageQuery,
+  toPublicReview,
+  toRatingSummary,
+  toReviewResponse,
+  toAppointmentResponse,
+  toAvailabilityResponse,
+  toNextTimesResponse,
+  toTimeOffPlaces,
+  toTimeOffResponse,
+} from "../dtos/appointments.dto";
 
 /**
  * Patient appointments. Each handler: identify the user → validate input → call the service → send the response DTO.
@@ -17,6 +38,12 @@ export const getAvailability: RouteHandler = async (req, res) => {
   const { slug } = parseInput(SlugParams, req.query);
   const query = parseInput(AvailabilityQuery, req.query);
   sendData(res, 200, toAvailabilityResponse(await appointmentsService.availability(slug, query)));
+};
+
+/** GET /api/v1/dentists/next-times?ids=&service=&days= – public: each card's first free times */
+export const getNextTimes: RouteHandler = async (req, res) => {
+  const { ids, service, days } = parseInput(NextTimesQuery, req.query);
+  sendData(res, 200, toNextTimesResponse(await appointmentsService.nextTimes(ids, { service, days })));
 };
 
 /** POST /api/v1/appointments → 201 (patients; 409 SLOT_NOT_AVAILABLE, APPOINTMENT_OVERLAP, APPOINTMENT_LIMIT) */
@@ -69,4 +96,85 @@ export const markAppointmentNoShow: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
   sendData(res, 200, toAppointmentResponse(await appointmentsService.markNoShow(user, id, metaFromNodeRequest(req)), user.id));
+};
+
+/** GET /api/v1/appointments/time-off – the dentist's time off not yet over; meta.places = where it can be taken */
+export const listTimeOff: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { items, places } = await appointmentsService.listTimeOff(user);
+  sendData(res, 200, items.map(toTimeOffResponse), { places: toTimeOffPlaces(places) });
+};
+
+/** POST /api/v1/appointments/time-off → 201 (409 TIME_OFF_CONFLICTS lists booked visits; again with cancelAppointments) */
+export const addTimeOff: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const input = parseInput(TimeOffRequest, req.body);
+  const { timeOff, appointmentsCancelled } = await appointmentsService.addTimeOff(user, input, metaFromNodeRequest(req));
+  sendData(res, 201, toTimeOffResponse(timeOff), { appointmentsCancelled });
+};
+
+/** DELETE /api/v1/appointments/time-off/{id} → 204 */
+export const removeTimeOff: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  await appointmentsService.removeTimeOff(user, id, metaFromNodeRequest(req));
+  res.status(204).end();
+};
+
+// ── Reviews ──────────────────────────────────────────────
+
+/** POST /api/v1/appointments/{id}/review → 201 – the patient of a completed visit, within 30 days, once */
+export const createReview: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const input = parseInput(CreateReviewRequest, req.body);
+  sendData(res, 201, toReviewResponse(await reviewsService.create(user, id, input, metaFromNodeRequest(req))));
+};
+
+/** GET /api/v1/reviews/received – the dentist's reviews (all states); meta.summary */
+export const listReceivedReviews: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { page, limit } = parseInput(ReviewsPageQuery, req.query);
+  const { items, meta, summary } = await reviewsService.listReceived(user, { page, limit });
+  sendData(res, 200, items.map(toReviewResponse), { ...meta, summary: toRatingSummary(summary) });
+};
+
+/** POST /api/v1/reviews/{id}/reply – the dentist's one reply (public once approved) */
+export const replyToReview: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const { reply } = parseInput(ReplyReviewRequest, req.body);
+  sendData(res, 200, toReviewResponse(await reviewsService.reply(user, id, reply, metaFromNodeRequest(req))));
+};
+
+/** GET /api/v1/dentists/{slug}/reviews – public; meta.summary */
+export const listDentistReviews: RouteHandler = async (req, res) => {
+  const { slug } = parseInput(SlugParams, req.query);
+  const { page, limit } = parseInput(ReviewsPageQuery, req.query);
+  const { items, meta, summary } = await reviewsService.listPublic(slug, { page, limit });
+  sendData(res, 200, items.map(toPublicReview), { ...meta, summary: toRatingSummary(summary) });
+};
+
+/** GET /api/v1/reviews/moderation?state= – staff (verification.review) */
+export const listReviewsForModeration: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { state, page, limit } = parseInput(ModerationQuery, req.query);
+  const { items, meta } = await reviewsService.listForModeration(user, state, { page, limit });
+  sendData(res, 200, items.map(toReviewResponse), { ...meta });
+};
+
+/** POST /api/v1/reviews/{id}/moderate { part, decision, reason? } – staff */
+export const moderateReview: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const input = parseInput(ModerateReviewRequest, req.body);
+  sendData(res, 200, toReviewResponse(await reviewsService.moderate(user, id, input, metaFromNodeRequest(req))));
+};
+
+/** POST /api/v1/reviews/{id}/hide { hidden, reason? } – staff */
+export const hideReview: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const { hidden, reason } = parseInput(HideReviewRequest, req.body);
+  sendData(res, 200, toReviewResponse(await reviewsService.setHidden(user, id, hidden, reason ?? null, metaFromNodeRequest(req))));
 };

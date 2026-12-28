@@ -73,6 +73,8 @@ export function parseArea(value: string | undefined): { postalCodePrefix: string
 }
 
 export interface DirectoryService {
+  /** The service row (address service, or the dentist's own service where they rent a chair): what a booking names. */
+  id: string;
   locationId: string;
   code: ServiceCode | null;
   customName: string | null;
@@ -101,6 +103,15 @@ export interface DirectoryLocation {
   municipality: string;
   timezone: string;
   pin: { latitude: number; longitude: number } | null;
+  /** RENTED: each working block of each rental here, from now on (for booking; not shown as such). */
+  blocks: RentalBlock[];
+}
+
+/** A time the dentist works at a rented chair (UTC), and the rental it belongs to. */
+export interface RentalBlock {
+  rentalId: string;
+  startsAt: Date;
+  endsAt: Date;
 }
 
 export interface DirectoryDentist {
@@ -111,6 +122,8 @@ export interface DirectoryDentist {
   biography: string;
   locations: DirectoryLocation[];
   services: DirectoryService[];
+  /** Patients' reviews (stars; hidden ones left out): one-decimal average, null with none. */
+  rating: { average: number | null; count: number };
 }
 
 export interface DirectoryProfile extends DirectoryDentist {
@@ -118,6 +131,7 @@ export interface DirectoryProfile extends DirectoryDentist {
 }
 
 export interface PricedService {
+  id: string;
   code: ServiceCode | null;
   customName: string | null;
   durationMinutes: number;
@@ -125,6 +139,7 @@ export interface PricedService {
 }
 
 const priced = (service: DirectoryService, signedIn: boolean): PricedService => ({
+  id: service.id,
   code: service.code,
   customName: service.customName,
   durationMinutes: service.durationMinutes,
@@ -171,6 +186,8 @@ export function servicesAt(services: DirectoryService[], locationId: string, sig
 
 /** A rental as the directory needs it: when, at which address, and its working pattern. */
 export interface RentalSlot {
+  /** The rental's id, when known (booking needs it). */
+  rentalId?: string;
   locationId: string;
   timezone: string;
   startsAt: Date;
@@ -236,4 +253,22 @@ export function nextSession(locations: readonly DirectoryLocation[]): (WorkSessi
     }
   }
   return best;
+}
+
+/** The working blocks of the rentals at each address, cut to [from, until), with their rental (for booking). */
+export function rentalBlocks(rentals: readonly RentalSlot[], from: Date, until: Date): Map<string, RentalBlock[]> {
+  const result = new Map<string, RentalBlock[]>();
+  for (const rental of rentals) {
+    if (!rental.rentalId) continue;
+    for (const [start, end] of workBlocks(rental, rental.timezone)) {
+      const begin = Math.max(start, from.getTime());
+      const finish = Math.min(end, until.getTime());
+      if (begin >= finish) continue;
+      const list = result.get(rental.locationId) ?? [];
+      list.push({ rentalId: rental.rentalId, startsAt: new Date(begin), endsAt: new Date(finish) });
+      result.set(rental.locationId, list);
+    }
+  }
+  for (const list of result.values()) list.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return result;
 }

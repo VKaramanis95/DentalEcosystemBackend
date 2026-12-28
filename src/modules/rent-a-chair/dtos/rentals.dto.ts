@@ -80,6 +80,8 @@ export const RentalResponse = z.object({
   endsAt: z.iso.datetime(),
   /** Hours, days or months. */
   quantity: z.number().int(),
+  /** Upcoming patient visits booked with the renter at this chair: cancelling the rental cancels them (patients are told). */
+  appointments: z.number().int(),
   /** Day and month rentals: the clinic's rental hours at the request, worked on each open day; null for hourly. */
   workWeek: WeekResponse.nullable(),
   unitPriceMinor: z.number().int(),
@@ -162,6 +164,7 @@ export function toRentalResponse(view: RentalDetails, viewerId: string, now: Dat
     startsAt: r.startsAt.toISOString(),
     endsAt: r.endsAt.toISOString(),
     quantity: r.quantity,
+    appointments: view.appointments,
     workWeek: r.workWeek?.length ? toWeekResponse(r.workWeek) : null,
     unitPriceMinor: r.unitPriceMinor,
     totalMinor: r.totalMinor,

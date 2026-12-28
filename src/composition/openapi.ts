@@ -51,6 +51,7 @@ import {
   RentalStandingResponse,
 } from "@/modules/rent-a-chair";
 import { NotificationResponse, UnreadCountResponse, NOTIFICATION_TYPE_NAMES } from "@/modules/notifications";
+import { AppointmentResponse, AvailabilityResponse, BookAppointmentRequest, CancelAppointmentRequest, NextTimesResponse, TimeOffRequest, TimeOffResponse, CreateReviewRequest, ReplyReviewRequest, ModerateReviewRequest, HideReviewRequest, ReviewResponse, PublicReviewResponse, RatingSummaryResponse } from "@/modules/appointments";
 import { AreasResponse, DentistCardResponse, MapPinResponse, PublicDentistResponse } from "@/modules/directory";
 import { LocateAddressRequest, MapPointResponse, SetPinRequest } from "@/modules/practices";
 import { MyUsernameResponse, UsernameRequest, UsernameResponse } from "@/modules/identity";
@@ -838,6 +839,228 @@ export const V1_PATHS: Record<string, JsonObject> = {
       },
     },
   },
+  "/api/v1/dentists/next-times": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "First free times of several dentists",
+      description: "Public, for a results page (up to 20 `ids`, comma-separated). For each listed dentist and each of their addresses (`places`, own first, then rented chairs): the first `days` days (1–6, default 6) with free times within two weeks, for the card's service there (`service` if offered, else a check-up, else the address's first service). `days` is empty when nothing is free. Unknown dentists are left out.",
+      security: [],
+      parameters: [
+        { name: "ids", in: "query", required: true, schema: { type: "string" } },
+        { name: "service", in: "query", required: false, schema: { type: "string", description: "Service catalogue code" } },
+        { name: "days", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 6, default: 6 } },
+      ],
+      responses: { "200": { description: "Per dentist", content: json(dataOf({ $ref: "#/components/schemas/NextTimes" })) }, ...errors(400) },
+    },
+  },
+  "/api/v1/dentists/{slug}/availability": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "Free times to book",
+      description: "Public. Free starts of one service (`serviceId` from the profile) at one address of a listed dentist, per local date (`days` up to 14 from `from`, today by default). An own address offers its weekly patient hours, a rented chair the rental's working times; every confirmed visit of the dentist anywhere is taken out. Starts are on 15-minute steps, at least 2 hours ahead and at most 8 weeks ahead (`firstDate`, `lastDate`). 404 `BOOKING_NOT_FOUND` (`details.reason` DENTIST, LOCATION or SERVICE).",
+      security: [],
+      parameters: [
+        { name: "slug", in: "path", required: true, schema: { type: "string" } },
+        { name: "locationId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        { name: "serviceId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        { name: "from", in: "query", required: false, schema: { type: "string", format: "date" } },
+        { name: "days", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 14, default: 7 } },
+      ],
+      responses: { "200": { description: "Free starts per date", content: json(dataOf({ $ref: "#/components/schemas/Availability" })) }, ...errors(400, 404) },
+    },
+  },
+  "/api/v1/appointments": {
+    post: {
+      tags: ["Appointments"],
+      summary: "Book an appointment",
+      description: "Patient accounts. Instant booking: confirmed at once, both sides are told. The time must be one of the free starts (local date and time at the address). Service, duration and price are frozen. Up to 5 upcoming visits per patient, none overlapping. 403 `APPOINTMENT_PATIENTS_ONLY`; 404 `BOOKING_NOT_FOUND`; 409 `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_LIMIT`; 400 `APPOINTMENT_CONTACT_DETAILS`.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/BookAppointmentRequest" }) },
+      responses: { "201": { description: "The appointment (CONFIRMED)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/mine": {
+    get: {
+      tags: ["Appointments"],
+      summary: "My appointments (patient)",
+      description: "`scope=upcoming` (confirmed, not yet ended; soonest first) or `past` (everything else; latest first).",
+      security: signedIn,
+      parameters: [
+        { name: "scope", in: "query", required: false, schema: { type: "string", enum: ["upcoming", "past"], default: "upcoming" } },
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/appointments/dentist": {
+    get: {
+      tags: ["Appointments"],
+      summary: "My patients' appointments (dentist)",
+      description: "Every visit booked with the dentist, at own addresses and rented chairs. Same scopes as `/appointments/mine`; past confirmed visits wait to be marked completed or no-show.",
+      security: signedIn,
+      parameters: [
+        { name: "scope", in: "query", required: false, schema: { type: "string", enum: ["upcoming", "past"], default: "upcoming" } },
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/appointments/time-off": {
+    get: {
+      tags: ["Appointments"],
+      summary: "My time off (dentist)",
+      description: "Time off not yet over, soonest first. `meta.places`: the addresses time off can be taken at (as listed in Find a dentist).",
+      security: signedIn,
+      responses: { "200": { description: "Time off", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/TimeOff" } })) }, ...errors(401, 403) },
+    },
+    post: {
+      tags: ["Appointments"],
+      summary: "Add time off",
+      description: "Dentists. Whole days (no times) or set hours, at one address (`locationId`) or all. Nothing can be booked with the dentist then; rentals are not changed. Visits already booked in it (not yet started) come back as 409 `TIME_OFF_CONFLICTS` with `details.appointments`; send again with `cancelAppointments: true` and a `reason` to cancel them (the patients are told; `meta.appointmentsCancelled`). 400 `TIME_OFF_INVALID`, `TIME_OFF_IN_PAST`, `APPOINTMENT_REASON_REQUIRED`; 403 `TIME_OFF_DENTISTS_ONLY`; 404 `BOOKING_NOT_FOUND` (an address that is not theirs).",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/TimeOffRequest" }) },
+      responses: { "201": { description: "The time off", content: json(dataOf({ $ref: "#/components/schemas/TimeOff" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/time-off/{id}": {
+    delete: {
+      tags: ["Appointments"],
+      summary: "Remove time off",
+      description: "The dentist's own; its times can be booked again.",
+      security: signedIn,
+      parameters: [idParam("Time off id (UUID)")],
+      responses: { "204": { description: "Removed" }, ...errors(401, 404) },
+    },
+  },
+  "/api/v1/appointments/{id}": {
+    get: {
+      tags: ["Appointments"],
+      summary: "One appointment",
+      description: "For its patient or dentist (404 for anyone else).",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      responses: { "200": { description: "The appointment", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(401, 404) },
+    },
+  },
+  "/api/v1/appointments/{id}/cancel": {
+    post: {
+      tags: ["Appointments"],
+      summary: "Cancel an appointment",
+      description: "The patient or the dentist, until the start. Less than 30 minutes before the start (`cancel.lateFrom`) it is a late cancellation and needs a reason (400 `APPOINTMENT_REASON_REQUIRED`). The other side is told. 409 `APPOINTMENT_STATE` (`details.reason`).",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      requestBody: { required: false, content: json({ $ref: "#/components/schemas/CancelAppointmentRequest" }) },
+      responses: { "200": { description: "The appointment (CANCELLED)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/{id}/complete": {
+    post: {
+      tags: ["Appointments"],
+      summary: "Mark completed",
+      description: "The dentist, from the start. 409 `APPOINTMENT_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      responses: { "200": { description: "The appointment (COMPLETED)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(401, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/{id}/no-show": {
+    post: {
+      tags: ["Appointments"],
+      summary: "Mark no-show",
+      description: "The dentist, 30 minutes after the start at the earliest (`noShowFrom`). The patient is told. 409 `APPOINTMENT_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      responses: { "200": { description: "The appointment (NO_SHOW)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(401, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/{id}/review": {
+    post: {
+      tags: ["Reviews"],
+      summary: "Review a completed visit",
+      description: "The patient, once, within 30 days of the dentist marking the visit completed. Stars count at once; the comment is public once staff approve it. The dentist is told. 409 `REVIEW_NOT_ALLOWED` (`details.reason` NOT_COMPLETED, EXPIRED, ALREADY_REVIEWED); 400 `APPOINTMENT_CONTACT_DETAILS`.",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateReviewRequest" }) },
+      responses: { "201": { description: "The review", content: json(dataOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/reviews/received": {
+    get: {
+      tags: ["Reviews"],
+      summary: "My reviews (dentist)",
+      description: "Every review of the dentist with its text states (newest first). `meta.summary`: what the public sees (average, count, stars).",
+      security: signedIn,
+      parameters: [
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/reviews/{id}/reply": {
+    post: {
+      tags: ["Reviews"],
+      summary: "Reply to a review",
+      description: "The reviewed dentist, once (again after a rejection); public once staff approve it. 409 `REVIEW_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Review id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ReplyReviewRequest" }) },
+      responses: { "200": { description: "The review", content: json(dataOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/reviews/moderation": {
+    get: {
+      tags: ["Reviews"],
+      summary: "Reviews to check (staff)",
+      description: "verification.review. `state=TO_CHECK` (a comment or reply waiting), `HIDDEN` or `ALL`.",
+      security: signedIn,
+      parameters: [
+        { name: "state", in: "query", required: false, schema: { type: "string", enum: ["TO_CHECK", "HIDDEN", "ALL"], default: "TO_CHECK" } },
+        ...[
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      ],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/reviews/{id}/moderate": {
+    post: {
+      tags: ["Reviews"],
+      summary: "Approve or reject a review text (staff)",
+      description: "verification.review. `part` COMMENT or REPLY, which must be PENDING; a rejection needs a reason and its author is told. 409 `REVIEW_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Review id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/ModerateReviewRequest" }) },
+      responses: { "200": { description: "The review", content: json(dataOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/reviews/{id}/hide": {
+    post: {
+      tags: ["Reviews"],
+      summary: "Hide or show a review (staff)",
+      description: "verification.review. A hidden review (stars included) is not public and not counted; hiding needs a reason.",
+      security: signedIn,
+      parameters: [idParam("Review id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/HideReviewRequest" }) },
+      responses: { "200": { description: "The review", content: json(dataOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 403, 404) },
+    },
+  },
+  "/api/v1/dentists/{slug}/reviews": {
+    get: {
+      tags: ["Find a dentist"],
+      summary: "A dentist's reviews",
+      description: "Public. Not hidden, newest first; the reviewer as an abbreviated name; comment and reply only once approved. `meta.summary`: average, count and stars.",
+      security: [],
+      parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }, ...[
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ]],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/PublicReview" })) }, ...errors(400, 404) },
+    },
+  },
   "/api/v1/notifications": {
     get: {
       tags: ["Notifications"],
@@ -1060,6 +1283,8 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Find a chair", description: "Verified dentists search published chairs of other clinics" },
       { name: "Chair rentals", description: "Verified dentists ask to rent a chair by the hour, day or month; clinic owners accept or decline" },
       { name: "Find a dentist", description: "Public search and profiles of verified dentists (no sign-in)" },
+      { name: "Reviews", description: "Patients review completed visits; dentists reply; staff approve texts and hide reviews" },
+      { name: "Appointments", description: "Patients book listed dentists instantly; either side cancels; the dentist marks completed or no-show" },
       { name: "System", description: "Health" },
     ],
     paths: { ...authDocs.paths, ...V1_PATHS },
@@ -1114,6 +1339,20 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         RentalStanding: schema(RentalStandingResponse),
         RateRentalRequest: schema(RateRentalRequest),
         Rental: schema(RentalResponse),
+        Availability: schema(AvailabilityResponse),
+        NextTimes: schema(NextTimesResponse),
+        TimeOffRequest: schema(TimeOffRequest, "input"),
+        TimeOff: schema(TimeOffResponse),
+        CreateReviewRequest: schema(CreateReviewRequest, "input"),
+        ReplyReviewRequest: schema(ReplyReviewRequest, "input"),
+        ModerateReviewRequest: schema(ModerateReviewRequest, "input"),
+        HideReviewRequest: schema(HideReviewRequest, "input"),
+        Review: schema(ReviewResponse),
+        PublicReview: schema(PublicReviewResponse),
+        RatingSummary: schema(RatingSummaryResponse),
+        BookAppointmentRequest: schema(BookAppointmentRequest, "input"),
+        CancelAppointmentRequest: schema(CancelAppointmentRequest, "input"),
+        Appointment: schema(AppointmentResponse),
         Username: schema(UsernameResponse),
         MyUsername: schema(MyUsernameResponse),
         UsernameRequest: schema(UsernameRequest, "input"),

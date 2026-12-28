@@ -6,9 +6,22 @@ import { registerLocationUsageCheck } from "@/modules/practices";
 import { registerRentalAppointmentsCounter, registerRentalCancelledHandler } from "@/modules/rent-a-chair";
 import { PrismaAppointmentsRepository } from "./repositories/appointments.repository";
 import { AppointmentsService } from "./services/appointments.service";
+import { PrismaReviewsRepository } from "./repositories/reviews.repository";
+import { ReviewsService } from "./services/reviews.service";
+
+const appointments = new PrismaAppointmentsRepository();
 
 export const appointmentsService = new AppointmentsService({
-  appointments: new PrismaAppointmentsRepository(),
+  appointments,
+  listedDentist: getListedDentist,
+  audit: auditService,
+  runInTransaction,
+  notify: notificationsService,
+});
+
+export const reviewsService = new ReviewsService({
+  reviews: new PrismaReviewsRepository(),
+  appointments,
   listedDentist: getListedDentist,
   audit: auditService,
   runInTransaction,

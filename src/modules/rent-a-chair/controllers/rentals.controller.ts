@@ -85,8 +85,8 @@ export const cancelRental: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
   const { reason } = parseInput(CancelRentalRequest, req.body ?? {});
-  const { view, standing } = await rentalsService.cancel(user, id, reason ?? null, metaFromNodeRequest(req));
-  sendData(res, 200, toRentalResponse(view, user.id), { standing: toSideStandingResponse(standing) });
+  const { view, standing, appointmentsCancelled } = await rentalsService.cancel(user, id, reason ?? null, metaFromNodeRequest(req));
+  sendData(res, 200, toRentalResponse(view, user.id), { standing: toSideStandingResponse(standing), appointmentsCancelled });
 };
 
 /** GET /api/v1/rentals/standing → 200 { data: { renter, host } } */

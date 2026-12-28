@@ -40,7 +40,7 @@ const PriceResponse = z.discriminatedUnion("access", [
 ]);
 
 const ServiceName = z.object({ code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable() });
-const PricedServiceResponse = ServiceName.extend({ durationMinutes: z.number().int(), price: PriceResponse });
+const PricedServiceResponse = ServiceName.extend({ id: z.string(), durationMinutes: z.number().int(), price: PriceResponse });
 
 /** A working day where the dentist rents a chair: local date and hours. */
 const SessionResponse = z.object({ date: z.string(), intervals: z.array(z.object({ opens: z.string(), closes: z.string() })) });
@@ -59,8 +59,12 @@ const PublicLocationResponse = z.object({
   pin: z.object({ latitude: z.number(), longitude: z.number() }).nullable(),
 });
 
+/** Patients' reviews: one-decimal average (null with none) and how many. */
+const RatingResponse = z.object({ average: z.number().nullable(), count: z.number().int() });
+
 export const DentistCardResponse = z.object({
   id: z.string(),
+  rating: RatingResponse,
   slug: z.string(),
   displayName: z.string(),
   specialty: z.enum(DENTAL_SPECIALTIES),
@@ -95,6 +99,7 @@ export const DentistSearchResponse = z.object({ items: z.array(DentistCardRespon
 
 export const PublicDentistResponse = z.object({
   id: z.string(),
+  rating: RatingResponse,
   slug: z.string(),
   displayName: z.string(),
   specialty: z.enum(DENTAL_SPECIALTIES),
@@ -108,6 +113,7 @@ export const AreasResponse = z.array(z.object({ municipality: z.string(), dentis
 type Specialty = (typeof DENTAL_SPECIALTIES)[number];
 
 const toPrice = (service: PricedService): z.infer<typeof PricedServiceResponse> => ({
+  id: service.id,
   code: service.code,
   customName: service.customName,
   durationMinutes: service.durationMinutes,
@@ -131,6 +137,7 @@ export function toDentistCard(dentist: DirectoryDentist, signedIn: boolean, sear
   const featured = featuredService(dentist.services, signedIn, searchedService);
   return {
     id: dentist.id,
+    rating: dentist.rating,
     slug: dentistSlug(dentist.displayName, dentist.id),
     displayName: dentist.displayName,
     specialty: dentist.specialty as Specialty,
@@ -153,6 +160,7 @@ export const toMapPin = (pin: MapPin): z.infer<typeof MapPinResponse> => ({
 export function toPublicDentist(dentist: DirectoryProfile, signedIn: boolean): z.infer<typeof PublicDentistResponse> {
   return {
     id: dentist.id,
+    rating: dentist.rating,
     slug: dentistSlug(dentist.displayName, dentist.id),
     displayName: dentist.displayName,
     specialty: dentist.specialty as Specialty,

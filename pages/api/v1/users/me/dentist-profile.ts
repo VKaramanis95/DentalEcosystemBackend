@@ -1,3 +1,4 @@
+import "@/composition/wiring";
 import { getMyDentistProfile, saveMyDentistProfile } from "@/modules/profiles";
 import { apiRoute } from "@/platform/middleware/api-handler";
 
