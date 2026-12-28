@@ -89,7 +89,7 @@ describe("notifications", () => {
     expect(await service.sendPendingEmails(mailer, { enabled: true, websiteUrl: "https://dental.gr" })).toBe(1);
     expect(sent[0]).toMatchObject({ to: "me@test.gr", subject: "Το αίτημα ενοικίασης απορρίφθηκε" });
     expect(sent[0]!.text).toContain("https://dental.gr/gr/el/dashboard/dentist/locations?view=rentals");
-    expect(sent[0]!.text).toContain("reason: Full");
+    expect(sent[0]!.text).toContain("Αιτιολογία: Full");
     expect(repository.rows[0]!.emailedAt).toEqual(NOW);
     // Nothing is sent twice.
     expect(await service.sendPendingEmails(mailer, { enabled: true, websiteUrl: "https://dental.gr" })).toBe(0);

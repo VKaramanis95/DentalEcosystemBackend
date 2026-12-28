@@ -27,6 +27,7 @@ The bell for dentists and staff, with an email outbox ready for later.
 | APPOINTMENT_CONFIRMED | the patient | the booking (`data.dentist`, `data.address`) |
 | APPOINTMENT_CANCELLED | the other side (both when the platform cancels) | `data.by` PATIENT, DENTIST or SYSTEM; `data.cause` RENTAL_CANCELLED when a rental was cancelled |
 | APPOINTMENT_NO_SHOW | the patient | the dentist marked a no-show |
+| APPOINTMENT_REMINDER | the patient | 24 hours and 2 hours before a confirmed visit (`npm run appointments:send-reminders`) |
 | REVIEW_RECEIVED | the dentist | a patient reviewed a visit (`data.rating`, `data.service`) |
 | REVIEW_REJECTED | the author | staff did not approve a comment or reply (`data.part`, `data.reason`) |
 | ADMIN_REVIEW_TO_CHECK | staff with verification.review | a comment or reply waits for approval |

@@ -16,6 +16,22 @@ export interface AppointmentView {
 
 export type AppointmentScope = "upcoming" | "past";
 
+export type ReminderKind = "DAY" | "HOURS";
+
+/** What a reminder says (and to whom). */
+export interface ReminderCandidate {
+  id: string;
+  patientId: string;
+  startsAt: Date;
+  createdAt: Date;
+  service: string;
+  dentist: string;
+  clinic: string;
+  address: string;
+}
+
+const REMINDER_FIELD = { DAY: "reminderDaySentAt", HOURS: "reminderHoursSentAt" } as const;
+
 export interface AppointmentListQuery {
   patientId?: string;
   dentistId?: string;
@@ -45,6 +61,10 @@ export interface AppointmentsRepository {
   /** Confirmed visits still to come that use this rental. */
   upcomingForRental(rentalId: string, now: Date, db?: DbClient): Promise<Appointment[]>;
   countUpcomingByRental(rentalIds: string[], now: Date, db?: DbClient): Promise<Map<string, number>>;
+  /** Confirmed visits starting in (from, until] whose reminder of this kind is not sent yet. */
+  reminderCandidates(kind: ReminderKind, from: Date, until: Date, db?: DbClient): Promise<ReminderCandidate[]>;
+  /** Marks the reminder sent if it was not and the visit is still confirmed; false when someone else did it first. */
+  markReminderSent(id: string, kind: ReminderKind, now: Date, db?: DbClient): Promise<boolean>;
   /** Confirmed visits of the dentist not yet started that overlap [from, until), at the address or (null) anywhere. */
   confirmedOverlapping(dentistId: string, locationId: string | null, from: Date, until: Date, now: Date, db?: DbClient): Promise<AppointmentView[]>;
 
@@ -203,6 +223,34 @@ export class PrismaAppointmentsRepository implements AppointmentsRepository {
       select: { startsAt: true, endsAt: true },
     });
     return rows.map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
+  }
+
+  async reminderCandidates(kind: ReminderKind, from: Date, until: Date, db: DbClient = prisma): Promise<ReminderCandidate[]> {
+    const rows = await db.appointment.findMany({
+      where: { status: "CONFIRMED", startsAt: { gt: from, lte: until }, [REMINDER_FIELD[kind]]: null },
+      select: {
+        id: true, patientId: true, startsAt: true, createdAt: true, serviceCode: true, serviceName: true,
+        dentist: { select: { name: true, dentistProfile: { select: { displayName: true } } } },
+        location: { select: { addressLine1: true, municipality: true, organization: { select: { publicName: true } } } },
+      },
+      orderBy: { startsAt: "asc" },
+      take: 500,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      patientId: row.patientId,
+      startsAt: row.startsAt,
+      createdAt: row.createdAt,
+      service: row.serviceCode ?? row.serviceName ?? "",
+      dentist: row.dentist.dentistProfile?.displayName ?? row.dentist.name,
+      clinic: row.location.organization.publicName,
+      address: `${row.location.addressLine1}, ${row.location.municipality}`,
+    }));
+  }
+
+  async markReminderSent(id: string, kind: ReminderKind, now: Date, db: DbClient = prisma): Promise<boolean> {
+    const { count } = await db.appointment.updateMany({ where: { id, status: "CONFIRMED", [REMINDER_FIELD[kind]]: null }, data: { [REMINDER_FIELD[kind]]: now } });
+    return count === 1;
   }
 
   async countUpcomingByRental(rentalIds: string[], now: Date, db: DbClient = prisma): Promise<Map<string, number>> {

@@ -24,7 +24,9 @@
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:openapi": "node scripts/compare-openapi.mjs",
     "notifications:send-emails": "tsx --tsconfig tsconfig.json scripts/send-notification-emails.ts",
-    "demo:review-flow": "tsx --tsconfig tsconfig.json scripts/demo-review-flow.ts"
+    "demo:review-flow": "tsx --tsconfig tsconfig.json scripts/demo-review-flow.ts",
+    "appointments:send-reminders": "tsx --tsconfig tsconfig.json scripts/send-appointment-reminders.ts",
+    "jobs:run": "tsx --tsconfig tsconfig.json scripts/run-jobs.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

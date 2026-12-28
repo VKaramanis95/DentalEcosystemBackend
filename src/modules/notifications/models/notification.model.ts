@@ -35,6 +35,8 @@ export const NOTIFICATION_TYPES = {
   APPOINTMENT_CANCELLED: { email: true },
   /** To the patient: the dentist marked that they did not come. */
   APPOINTMENT_NO_SHOW: { email: true },
+  /** To the patient: 24 hours (data.when DAY) or 2 hours (HOURS) before (data.dentist, data.clinic, data.address). */
+  APPOINTMENT_REMINDER: { email: true },
   /** To the dentist: a patient reviewed a visit (data.rating, data.service). */
   REVIEW_RECEIVED: { email: true },
   /** To the author: staff did not approve the text (data.part COMMENT | REPLY, data.reason). */

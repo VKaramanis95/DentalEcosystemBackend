@@ -36,7 +36,7 @@ import {
   TimeOffInPastError,
   TimeOffNotFoundError,
 } from "../errors/appointments.errors";
-import type { AppointmentScope, AppointmentView, AppointmentsRepository } from "../repositories/appointments.repository";
+import type { AppointmentScope, AppointmentView, AppointmentsRepository, ReminderCandidate, ReminderKind } from "../repositories/appointments.repository";
 
 export interface AppointmentsServiceDeps {
   appointments: AppointmentsRepository;
@@ -308,6 +308,39 @@ export class AppointmentsService {
     return this.deps.appointments.countUpcomingByRental(rentalIds, this.now(), db);
   }
 
+  // ── Reminders ────────────────────────────────────────────
+
+  /**
+   * Reminds patients of confirmed visits: 24 hours before (only if booked before that) and 2 hours before (only if
+   * booked before that). Each is sent once, also when the job runs often or twice at once; cancelled visits are
+   * skipped. With `dryRun` it only lists what it would send. Run by `npm run appointments:send-reminders`.
+   */
+  async sendReminders(options: { now?: Date; dryRun?: boolean } = {}): Promise<{ kind: ReminderKind; appointmentId: string; startsAt: Date }[]> {
+    const now = options.now ?? this.now();
+    const sent: { kind: ReminderKind; appointmentId: string; startsAt: Date }[] = [];
+    for (const kind of ["HOURS", "DAY"] as const) {
+      const ahead = REMINDER_HOURS[kind] * HOUR;
+      // DAY: visits between 2 and 24 hours away (closer ones get the 2-hour reminder); HOURS: within 2 hours.
+      const from = kind === "DAY" ? new Date(now.getTime() + REMINDER_HOURS.HOURS * HOUR) : now;
+      const due = (await this.deps.appointments.reminderCandidates(kind, from, new Date(now.getTime() + ahead)))
+        // Booked before the reminder's moment: a visit booked 10 hours ahead gets no "tomorrow" email.
+        .filter((visit) => visit.createdAt.getTime() <= visit.startsAt.getTime() - ahead);
+      for (const visit of due) {
+        if (options.dryRun) {
+          sent.push({ kind, appointmentId: visit.id, startsAt: visit.startsAt });
+          continue;
+        }
+        const done = await this.deps.runInTransaction(async (tx) => {
+          if (!(await this.deps.appointments.markReminderSent(visit.id, kind, now, tx))) return false;
+          await this.notifyOne(visit.patientId, "APPOINTMENT_REMINDER", NOTIFICATION_LINKS.patientAppointments, reminderData(visit, kind), tx);
+          return true;
+        });
+        if (done) sent.push({ kind, appointmentId: visit.id, startsAt: visit.startsAt });
+      }
+    }
+    return sent;
+  }
+
   // ── Time off ─────────────────────────────────────────────
 
   /** The dentist's time off not yet over, and the addresses they can take it at (as listed in "Find a dentist"). */
@@ -403,10 +436,9 @@ export class AppointmentsService {
       .map((window) => ({ ...window, startsAt: Math.max(window.startsAt, span.from.getTime()) }));
     const until = new Date(span.until.getTime() + 86_400_000);
     // Taken: every confirmed visit of the dentist anywhere, and their time off here or at all addresses.
-    const [visits, timeOff] = await Promise.all([
-      this.deps.appointments.busy(profile.id, span.from, until, db),
-      this.deps.appointments.timeOffAt(profile.id, option.location.id, span.from, until, db),
-    ]);
+    // One after the other: inside a booking's transaction both use the same connection.
+    const visits = await this.deps.appointments.busy(profile.id, span.from, until, db);
+    const timeOff = await this.deps.appointments.timeOffAt(profile.id, option.location.id, span.from, until, db);
     return freeSlots(windows, [...visits, ...timeOff], option.service.durationMinutes, bookingRange(now)).filter((slot) => slot.startsAt < span.until.getTime());
   }
 
@@ -444,6 +476,19 @@ function cardService(services: readonly DirectoryService[], searched?: string): 
   const withCode = (code: string) => services.find((service) => service.code === code);
   return (searched ? withCode(searched) : undefined) ?? withCode("CHECKUP") ?? [...services].sort((a, b) => a.position - b.position)[0] ?? null;
 }
+
+const HOUR = 3_600_000;
+/** How many hours before the start each reminder goes out. */
+export const REMINDER_HOURS: Record<ReminderKind, number> = { DAY: 24, HOURS: 2 };
+
+const reminderData = (visit: ReminderCandidate, kind: ReminderKind) => ({
+  when: kind,
+  startsAt: visit.startsAt.toISOString(),
+  service: visit.service,
+  dentist: visit.dentist,
+  clinic: visit.clinic,
+  address: visit.address,
+});
 
 export interface TimeOffPlace {
   locationId: string;

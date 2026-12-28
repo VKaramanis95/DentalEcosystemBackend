@@ -91,6 +91,18 @@ class InMemoryAppointments implements AppointmentsRepository {
     const rows = this.rows.filter((row) => row.dentistId === dentistId && row.status === "CONFIRMED" && row.startsAt < until && row.startsAt > now && row.endsAt > from && (!locationId || row.locationId === locationId));
     return (await Promise.all(rows.map((row) => this.findView(row.id)))) as AppointmentView[];
   }
+  sentReminders = new Map<string, Date>();
+  async reminderCandidates(kind: "DAY" | "HOURS", from: Date, until: Date) {
+    return this.rows
+      .filter((row) => row.status === "CONFIRMED" && row.startsAt > from && row.startsAt <= until && !this.sentReminders.has(`${kind}:${row.id}`))
+      .map((row) => ({ id: row.id, patientId: row.patientId, startsAt: row.startsAt, createdAt: row.createdAt, service: row.serviceCode ?? row.serviceName ?? "", dentist: "Μαρία Παπαδοπούλου", clinic: "Smile", address: "Κηφισίας 10, Μαρούσι" }));
+  }
+  async markReminderSent(id: string, kind: "DAY" | "HOURS", now: Date) {
+    const row = this.rows.find((item) => item.id === id);
+    if (!row || row.status !== "CONFIRMED" || this.sentReminders.has(`${kind}:${id}`)) return false;
+    this.sentReminders.set(`${kind}:${id}`, now);
+    return true;
+  }
   timeOff: TimeOffProps[] = [];
   async addTimeOff(props: Omit<TimeOffProps, "id" | "createdAt">) {
     const row = { ...props, id: `t${this.timeOff.length + 1}`, createdAt: NOW };
@@ -271,6 +283,30 @@ describe("AppointmentsService", () => {
     expect((await service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, from: "2027-01-12", days: 1 })).days[0]!.times).toHaveLength(7);
     await expect(service.addTimeOff(dentist, { startDate: "2027-01-01", endDate: "2027-01-02" })).rejects.toMatchObject({ code: "TIME_OFF_IN_PAST" });
     await expect(service.addTimeOff(dentist, { ...tuesday, locationId: "88888888-8888-4888-8888-888888888888" })).rejects.toMatchObject({ code: "BOOKING_NOT_FOUND" });
+  });
+
+  it("reminds the patient 24 and 2 hours before, once each, not for cancelled or late bookings", async () => {
+    const first = await service.book(patient, booking); // Tue 12 Jan 09:00 local = 07:00 UTC, booked Mon 06:00 UTC (25 h ahead)
+    const second = await service.book(other, { ...booking, time: "10:00" });
+    repo.rows.find((row) => row.id === second.appointment.id)!.createdAt = new Date("2027-01-11T20:00:00Z"); // booked 10 h ahead
+    notifier.sent = [];
+    const at = (iso: string) => service.sendReminders({ now: new Date(iso) });
+
+    expect(await at("2027-01-11T06:30:00Z")).toEqual([]); // 24.5 h before: not yet
+    expect(await service.sendReminders({ now: new Date("2027-01-11T07:10:00Z"), dryRun: true })).toEqual([{ kind: "DAY", appointmentId: first.appointment.id, startsAt: new Date("2027-01-12T07:00:00Z") }]);
+    expect(notifier.sent).toEqual([]);
+    expect((await at("2027-01-11T07:10:00Z")).map((item) => item.kind)).toEqual(["DAY"]);
+    expect(await at("2027-01-11T07:20:00Z")).toEqual([]); // once
+    expect(notifier.sent).toEqual([
+      expect.objectContaining({ userId: PATIENT_ID, type: "APPOINTMENT_REMINDER", data: expect.objectContaining({ when: "DAY", dentist: "Μαρία Παπαδοπούλου", startsAt: "2027-01-12T07:00:00.000Z" }) }),
+    ]);
+
+    // 2 hours before: both visits (the late booking only gets this one); a cancelled visit gets none.
+    await service.cancel(other, second.appointment.id, "Δεν μπορώ");
+    notifier.sent = [];
+    expect((await at("2027-01-12T05:05:00Z")).map((item) => [item.kind, item.appointmentId])).toEqual([["HOURS", first.appointment.id]]);
+    expect(notifier.sent.map((item) => item.data.when)).toEqual(["HOURS"]);
+    expect(await at("2027-01-12T06:00:00Z")).toEqual([]);
   });
 
   it("cancels the renter's visits with a cancelled rental, tells the patients, and reports address use", async () => {

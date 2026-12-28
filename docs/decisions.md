@@ -135,3 +135,10 @@ sees them first and cancels them with a reason (patients told), or changes the d
 One review per completed visit, by its patient, within 30 days; 1–5 stars count at once; comment and the dentist's
 one reply are public after staff approval (v2.5 "approved text only"); reviewer shown as first name and initial;
 staff can hide a review. Editing and reporting reviews are left for later.
+
+## 2026-12-28 — Appointment reminders
+
+Patients are reminded 24 hours and 2 hours before a confirmed visit, by notification and email, once each (sent-at
+columns, claimed in the same transaction as the notification). A visit booked after a reminder's moment skips that
+reminder. One scheduled command (`npm run jobs:run`, every 5 minutes) runs reminders and then the email outbox, so the
+server needs no other schedule. SMS and a dentist morning summary are left for later.

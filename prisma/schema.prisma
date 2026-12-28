@@ -834,6 +834,9 @@ model Appointment {
   lateCancellation Boolean               @default(false)
   /// When the dentist marked it completed or no-show.
   closedAt         DateTime?
+  /// Reminders to the patient: the day before (24 hours) and 2 hours before; each sent once.
+  reminderDaySentAt   DateTime?
+  reminderHoursSentAt DateTime?
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
 
@@ -841,6 +844,7 @@ model Appointment {
   @@index([patientId, startsAt])
   @@index([locationId, startsAt])
   @@index([rentalId])
+  @@index([status, startsAt])
   @@map("appointments")
 }
 

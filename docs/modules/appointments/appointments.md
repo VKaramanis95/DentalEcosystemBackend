@@ -70,6 +70,21 @@ Each response gives local date and times at the address, `cancel.canCancel`, `ca
   (approve, or reject with a reason the author is told), `POST /reviews/{id}/hide` (with a reason).
 - Appointment responses carry `review.canReview`, `review.deadline` and `review.given`.
 
+## Reminders (28 Dec 2026)
+
+- The patient gets a reminder **24 hours** before a confirmed visit and another **2 hours** before. A visit booked
+  less than 24 hours ahead gets only the 2-hour one; one booked less than 2 hours ahead cannot exist (2 hours' notice).
+- Each is sent once (`reminderDaySentAt`, `reminderHoursSentAt`, set in the same transaction as the notification and
+  only if still empty), so the job can run as often as you like, even twice at once. Cancelled visits get none.
+- The reminder is a normal notification (`APPOINTMENT_REMINDER`): it shows in the bell at once and its email goes out
+  with the other emails when `NOTIFICATION_EMAILS=true`. The email gives date and time in Greek time, dentist, clinic,
+  address and service.
+- Commands:
+  - `npm run appointments:send-reminders` (add `-- --dry-run` to only list them, `-- --now 2027-01-11T08:00:00Z` to
+    act as if it were then; `--now` refuses to send in production);
+  - `npm run jobs:run`: reminders, then the waiting notification emails. **Schedule this every 5 minutes** on the
+    server (Windows Task Scheduler or cron). One part failing does not stop the other; the exit code is 1 if any failed.
+
 ## With other modules
 
 - Practices: upcoming visits block hiding or deleting an address (`APPOINTMENTS`); any past visit blocks deleting it
@@ -83,7 +98,7 @@ Each response gives local date and times at the address, `cancel.canCancel`, `ca
 ## Not yet
 
 Rescheduling (consent-based), editing reviews and reporting them, disputes of a no-show (48 hours), Reserved Capacity
-and paid booking plans, reminders.
+and paid booking plans, SMS reminders, a morning summary for dentists.
 
 ## Trying the review flow without waiting (development)
 

@@ -27,6 +27,7 @@ const SUBJECTS: Record<NotificationType, string> = {
   APPOINTMENT_CONFIRMED: "Το ραντεβού σας επιβεβαιώθηκε",
   APPOINTMENT_CANCELLED: "Ένα ραντεβού ακυρώθηκε",
   APPOINTMENT_NO_SHOW: "Καταγράφηκε μη προσέλευση στο ραντεβού",
+  APPOINTMENT_REMINDER: "Υπενθύμιση ραντεβού",
   REVIEW_RECEIVED: "Νέα αξιολόγηση από ασθενή",
   REVIEW_REJECTED: "Το κείμενο της αξιολόγησης δεν εγκρίθηκε",
   ADMIN_REVIEW_TO_CHECK: "Αξιολόγηση για έλεγχο",
@@ -36,10 +37,28 @@ const SUBJECTS: Record<NotificationType, string> = {
   ADMIN_USERNAME_REQUESTED: "Νέο όνομα χρήστη για έλεγχο",
 };
 
+/** Readable labels for the details of appointment and review emails; other keys stay as they are. */
+const LABELS: Record<string, string> = {
+  startsAt: "Ημερομηνία και ώρα",
+  service: "Υπηρεσία",
+  dentist: "Οδοντίατρος",
+  patient: "Ασθενής",
+  clinic: "Ιατρείο",
+  address: "Διεύθυνση",
+  reason: "Αιτιολογία",
+  rating: "Αστέρια",
+};
+/** Keys that steer the site's wording, not meant for the reader. */
+const HIDDEN = new Set(["by", "cause", "part", "when"]);
+
+/** "2026-12-29T14:00:00.000Z" → "Τρίτη 29 Δεκεμβρίου 2026, 16:00" (Greek time). */
+const greekDateTime = (iso: string) =>
+  new Intl.DateTimeFormat("el-GR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(iso));
+
 export function renderEmail(type: NotificationType, data: NotificationData, link: string, websiteUrl: string, name: string) {
   const details = Object.entries(data)
-    .filter(([, value]) => value !== null && value !== "")
-    .map(([key, value]) => `${key}: ${value}`)
+    .filter(([key, value]) => value !== null && value !== "" && !HIDDEN.has(key))
+    .map(([key, value]) => `${LABELS[key] ?? key}: ${key === "startsAt" && typeof value === "string" ? greekDateTime(value) : value}`)
     .join("\n");
   return {
     subject: SUBJECTS[type],

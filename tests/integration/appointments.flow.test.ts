@@ -105,6 +105,16 @@ describe("appointments flow", () => {
     await appointmentsService.removeTimeOff(await load(ownerId), off.timeOff.id);
     expect((await call(getAvailability, { slug: ownerId, locationId, serviceId, from: nextDay, days: "1" })).body.data.days[0].times).toHaveLength(15);
 
+    // Reminders: 24 hours before, once, even when two jobs run at the same moment.
+    const [visit] = await prisma.appointment.findMany({ where: { dentistId: ownerId, status: "CONFIRMED" }, orderBy: { startsAt: "asc" }, take: 1 });
+    const dayBefore = new Date(visit!.startsAt.getTime() - 23 * 3_600_000);
+    await prisma.appointment.update({ where: { id: visit!.id }, data: { createdAt: new Date(visit!.startsAt.getTime() - 48 * 3_600_000) } });
+    const runs = await Promise.all([appointmentsService.sendReminders({ now: dayBefore }), appointmentsService.sendReminders({ now: dayBefore })]);
+    expect(runs.flat().filter((item) => item.appointmentId === visit!.id).map((item) => item.kind)).toEqual(["DAY"]);
+    const reminders = await prisma.notification.findMany({ where: { userId: visit!.patientId, type: "APPOINTMENT_REMINDER" } });
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]!.data).toMatchObject({ when: "DAY", clinic: "Smile Μαρούσι" });
+
     // Upcoming visits block hiding the address; the dentist sees the visit with the patient's name.
     await expect(practicesService.setLocationActive(await load(ownerId), locationId, false)).rejects.toMatchObject({ code: "LOCATION_IN_USE", details: { blockers: ["APPOINTMENTS"] } });
     const mine = await appointmentsService.listForDentist(await load(ownerId), "upcoming", { page: 1, limit: 20 });
