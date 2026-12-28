@@ -84,3 +84,9 @@ Each response gives local date and times at the address, `cancel.canCancel`, `ca
 
 Rescheduling (consent-based), editing reviews and reporting them, disputes of a no-show (48 hours), Reserved Capacity
 and paid booking plans, reminders.
+
+## Trying the review flow without waiting (development)
+
+`npm run demo:review-flow` (options `--dentist`, `--patient`, `--admin` emails, `--stars`, `--comment`) books the
+dentist's first free time as the patient, moves that test visit 2 hours into the past, marks it completed, reviews it
+and approves the comment, using the same services as the site. It refuses to run with NODE_ENV=production.
