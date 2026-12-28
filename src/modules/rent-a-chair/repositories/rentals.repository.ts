@@ -23,6 +23,8 @@ export interface RentalParty {
 export interface RentalView {
   rental: ChairRental;
   chair: { id: string; code: string };
+  /** The owner lets renters of this chair appear in "Find a dentist". */
+  rentersInDirectory: boolean;
   location: LocationSummary;
   organization: OrganizationSummary;
   /** Active owners of the clinic, oldest first. */
@@ -85,12 +87,13 @@ const VIEW_SELECT = {
   workWeek: true,
   unitPriceMinor: true, totalMinor: true, commissionBasisPoints: true, commissionMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
   autoDeclined: true, requestedAt: true, decidedAt: true, decidedById: true,
-  cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true,
+  cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true, shownInDirectory: true,
   renter: { select: PARTY_SELECT },
   chair: {
     select: {
       id: true,
       code: true,
+      listing: { select: { rentersInDirectory: true } },
       location: {
         select: {
           ...LOCATION_SELECT,
@@ -138,7 +141,7 @@ const RENTAL_FIELDS = {
   workWeek: true,
   unitPriceMinor: true, totalMinor: true, commissionBasisPoints: true, commissionMinor: true, currency: true, taxIncluded: true, message: true, status: true, declineReason: true,
   autoDeclined: true, requestedAt: true, decidedAt: true, decidedById: true,
-  cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true,
+  cancelledAt: true, cancelledById: true, cancelledSide: true, cancelReason: true, shownInDirectory: true,
 } as const;
 
 type ViewRow = RentalRow & {
@@ -146,6 +149,7 @@ type ViewRow = RentalRow & {
   chair: {
     id: string;
     code: string;
+    listing: { rentersInDirectory: boolean } | null;
     location: LocationSummary & { organization: OrganizationSummary & { memberships: { user: PartyRow }[] } };
   };
 };
@@ -156,6 +160,7 @@ function toView({ renter, chair, ...row }: ViewRow): RentalView {
   return {
     rental: toRental(row),
     chair: { id: chair.id, code: chair.code },
+    rentersInDirectory: chair.listing?.rentersInDirectory ?? false,
     location,
     organization: org,
     owners: memberships.map((membership) => toParty(membership.user)),
@@ -170,10 +175,10 @@ export class PrismaRentalsRepository implements RentalsRepository {
   }
 
   async save(rental: ChairRental, db: DbClient = prisma): Promise<void> {
-    const { id, status, declineReason, autoDeclined, decidedAt, decidedById, cancelledAt, cancelledById, cancelledSide, cancelReason } = rental.toSnapshot();
+    const { id, status, declineReason, autoDeclined, decidedAt, decidedById, cancelledAt, cancelledById, cancelledSide, cancelReason, shownInDirectory } = rental.toSnapshot();
     await db.chairRental.update({
       where: { id },
-      data: { status, declineReason, autoDeclined, decidedAt, decidedById, cancelledAt, cancelledById, cancelledSide, cancelReason },
+      data: { status, declineReason, autoDeclined, decidedAt, decidedById, cancelledAt, cancelledById, cancelledSide, cancelReason, shownInDirectory },
     });
   }
 

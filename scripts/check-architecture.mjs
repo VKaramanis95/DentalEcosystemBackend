@@ -6,7 +6,7 @@ const allowed = new Map([
   ["notifications", []], ["identity", ["notifications"]], ["profiles", ["identity"]],
   ["verification", ["identity", "notifications"]], ["practices", ["identity", "notifications"]],
   ["rent-a-chair", ["identity", "practices", "notifications"]],
-  ["directory", ["identity", "practices", "profiles"]],
+  ["directory", ["identity", "practices", "profiles", "rent-a-chair"]],
 ]);
 const options = ts.parseJsonConfigFileContent(
   ts.readConfigFile("tsconfig.json", ts.sys.readFile).config, ts.sys, process.cwd(),

@@ -85,6 +85,8 @@ model User {
   licences           ProfessionalLicence[]    @relation("LicenceOwner")
   licencesReviewed   ProfessionalLicence[]    @relation("LicenceReviewer")
   dentistProfile     DentistProfile?
+  /// The dentist's own services, shown where they rent a chair in "Find a dentist" (25 Dec 2026).
+  dentistServices    DentistService[]
   organizationsCreated   Organization[]           @relation("OrganizationCreator")
   organizationMemberships OrganizationMembership[]
   locationsReviewed      Location[]               @relation("LocationReviewer")
@@ -410,6 +412,8 @@ model ChairListing {
   publishedAt     DateTime?
   /// The owner pressed Publish while the address waited for its review: published as soon as staff approve it (25 Dec 2026).
   publishWhenApproved Boolean            @default(false)
+  /// The owner lets renters show this address and their rental days in "Find a dentist" (25 Dec 2026).
+  rentersInDirectory  Boolean            @default(true)
   facilities      ChairListingFacility[]
   rates           ChairRateVersion[]
   createdAt       DateTime               @default(now())
@@ -600,6 +604,8 @@ model ChairRental {
   cancelledBy    User?             @relation("RentalCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
   cancelledSide  RentalSide?
   cancelReason   String?
+  /// The renter shows these days at this address in "Find a dentist" (25 Dec 2026); the owner must allow it too.
+  shownInDirectory Boolean         @default(true)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -674,6 +680,27 @@ enum ServicePriceVisibility {
 
 /// A service offered at an address, for patient appointments later (22 Dec 2026).
 /// Either a code from the fixed catalogue or a custom name; duration in minutes and an optional "from" price.
+/// A dentist's own services (25 Dec 2026), shown with the days they rent a chair in "Find a dentist".
+/// Same rules as an address's services (catalogue code or custom name, duration, price and who sees it).
+model DentistService {
+  id              String                 @id @default(uuid())
+  userId          String
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code            String?
+  customName      String?
+  durationMinutes Int
+  priceFromMinor  Int?
+  priceVisibility ServicePriceVisibility @default(PUBLIC)
+  currency        String                 @default("EUR")
+  position        Int
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([userId, position])
+  @@index([code])
+  @@map("dentist_services")
+}
+
 model LocationService {
   id              String   @id @default(uuid())
   locationId      String

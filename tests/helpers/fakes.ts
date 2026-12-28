@@ -408,6 +408,7 @@ export class InMemoryRentalsRepository implements RentalsRepository {
     return {
       rental: this.copy(rental),
       chair: { id: chair.id, code: chair.code },
+      rentersInDirectory: chair.listing.rentersInDirectory,
       location: location.toSnapshot(),
       organization: { id: organization.id, publicName: organization.publicName, legalName: organization.legalName },
       owners: organization.ownerIds.map((ownerId) => this.party(ownerId)),

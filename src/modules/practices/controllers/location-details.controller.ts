@@ -47,6 +47,20 @@ export const setLocationServices: RouteHandler = async (req, res) => {
   sendData(res, 200, saved.map(toLocationServiceResponse));
 };
 
+/** GET /api/v1/users/me/services → 200 { data: Service[] } – a dentist's own services (shown where they rent a chair) */
+export const getMyServices: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  sendData(res, 200, (await locationDetailsService.getMyServices(user)).map(toLocationServiceResponse));
+};
+
+/** PUT /api/v1/users/me/services { services } → 200 (400 LOCATION_SERVICES_INVALID) */
+export const setMyServices: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const body = parseInput(LocationServicesRequest, req.body);
+  const saved = await locationDetailsService.setMyServices(user, toServiceInputs(body), metaFromNodeRequest(req));
+  sendData(res, 200, saved.map(toLocationServiceResponse));
+};
+
 /** GET /api/v1/service-catalog → 200 { data: [{ code, durationMinutes }] } (names are translated in the apps) */
 export const getServiceCatalog: RouteHandler = async (req, res) => {
   await requireAuth(req, { allowLimitedAccess: true });

@@ -1,9 +1,24 @@
 import { prisma } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
 import type { OpeningDay, PriceVisibility, ServiceCode } from "@/modules/practices";
-import { MAX_MAP_PINS, foldText, type DirectoryDentist, type DirectoryLocation, type DirectoryProfile, type DirectoryService } from "../models/directory.model";
+import {
+  DIRECTORY_SCHEDULE_DAYS,
+  MAX_MAP_PINS,
+  foldText,
+  rentalSessions,
+  type DirectoryDentist,
+  type DirectoryLocation,
+  type DirectoryProfile,
+  type DirectoryService,
+  type RentalSlot,
+  type WorkSession,
+} from "../models/directory.model";
 
-/** Read-only queries behind "Find a dentist". The only place that reads the directory through Prisma. */
+/**
+ * Read-only queries behind "Find a dentist". The only place that reads the directory through Prisma.
+ * Two ways to be listed: an approved, active address of one's own clinic (OWN), or upcoming rental days at a chair
+ * whose owner allows it (RENTED, 25 Dec 2026). A dentist can be both.
+ */
 
 export interface DirectoryFilters {
   /** Dentist or clinic name, as typed (accents and case do not matter). */
@@ -23,18 +38,23 @@ export interface MapPin {
   municipality: string;
   latitude: number;
   longitude: number;
+  /** For the practice's list of dentists on the map: owner or renting a chair, street, languages, next rented day. */
+  kind: "OWN" | "RENTED";
+  addressLine1: string;
+  languages: string[];
+  nextSession: WorkSession | null;
 }
 
 export interface DirectoryRepository {
-  search(filters: DirectoryFilters, page: { skip: number; take: number }, db?: DbClient): Promise<{ items: DirectoryDentist[]; total: number; pins: MapPin[] }>;
-  findDentist(id: string, db?: DbClient): Promise<DirectoryProfile | null>;
+  search(filters: DirectoryFilters, page: { skip: number; take: number }, now?: Date, db?: DbClient): Promise<{ items: DirectoryDentist[]; total: number; pins: MapPin[] }>;
+  findDentist(id: string, now?: Date, db?: DbClient): Promise<DirectoryProfile | null>;
   /** Municipalities with listed dentists, for the area filter. */
-  areas(db?: DbClient): Promise<{ municipality: string; dentists: number }[]>;
+  areas(now?: Date, db?: DbClient): Promise<{ municipality: string; dentists: number }[]>;
 }
 
 /** Approved addresses the owner has not deactivated. */
 const PUBLIC_LOCATION = { reviewState: "APPROVED" as const, active: true };
-/** A dentist's own clinic address (the only kind of practice for now). */
+/** A dentist's own clinic address. */
 const OWN_LINK = { source: "OWNED" as const, approvalState: "APPROVED" as const };
 const LISTED_DENTIST = { accountType: "DENTIST" as const, verificationStatus: "VERIFIED" as const, status: "ACTIVE" as const };
 
@@ -42,20 +62,32 @@ const LOCATION_FIELDS = {
   id: true, label: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, timezone: true,
   latitude: true, longitude: true, organization: { select: { publicName: true } },
 } as const;
-const SERVICE_FIELDS = { locationId: true, code: true, customName: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
+const SERVICE_FIELDS = { code: true, customName: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
 
 type LocationRow = {
   id: string; label: string | null; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string;
   timezone: string; latitude: number | null; longitude: number | null; organization: { publicName: string };
-  services: { locationId: string; code: string | null; customName: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number }[];
 };
+type ServiceRow = { code: string | null; customName: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number };
+type RentalRow = { startsAt: Date; endsAt: Date; workWeek: unknown; chair: { location: LocationRow } };
 type DentistRow = {
   id: string;
   dentistProfile: { displayName: string; specialty: string; languages: string[]; biography: string } | null;
-  practiceLinks: { location: LocationRow }[];
+  practiceLinks: { location: LocationRow & { services: ServiceRow[] } }[];
+  chairRentals: RentalRow[];
+  dentistServices: ServiceRow[];
 };
 
-const toLocation = (row: LocationRow): DirectoryLocation => ({
+const toService = (row: ServiceRow, locationId: string): DirectoryService => ({
+  ...row,
+  locationId,
+  code: row.code as ServiceCode | null,
+  priceVisibility: row.priceVisibility as PriceVisibility,
+});
+
+const toLocation = (row: LocationRow, kind: DirectoryLocation["kind"]): DirectoryLocation => ({
+  kind,
+  sessions: [],
   id: row.id,
   label: row.label,
   clinicName: row.organization.publicName,
@@ -67,27 +99,48 @@ const toLocation = (row: LocationRow): DirectoryLocation => ({
   pin: row.latitude !== null && row.longitude !== null ? { latitude: row.latitude, longitude: row.longitude } : null,
 });
 
-const toDentist = (row: DentistRow): DirectoryDentist => {
+/** Builds one dentist: own addresses with their services, then rented addresses with their days and the dentist's services. */
+function toDentist(row: DentistRow, now: Date, until: Date): DirectoryDentist {
   const profile = row.dentistProfile!;
-  const locations = row.practiceLinks.map((link) => link.location);
+  const own = row.practiceLinks.map((link) => link.location);
+  const sessions = rentalSessions(
+    row.chairRentals.map((rental): RentalSlot => ({
+      locationId: rental.chair.location.id,
+      timezone: rental.chair.location.timezone,
+      startsAt: rental.startsAt,
+      endsAt: rental.endsAt,
+      workWeek: Array.isArray(rental.workWeek) ? (rental.workWeek as OpeningDay[]) : null,
+    })),
+    now,
+    until,
+  );
+  const ownIds = new Set(own.map((location) => location.id));
+  const rented = new Map<string, LocationRow>();
+  for (const rental of row.chairRentals) {
+    const location = rental.chair.location;
+    if (!ownIds.has(location.id) && sessions.has(location.id) && row.dentistServices.length) rented.set(location.id, location);
+  }
   return {
     id: row.id,
     displayName: profile.displayName,
     specialty: profile.specialty,
     languages: profile.languages,
     biography: profile.biography,
-    locations: locations.map(toLocation),
-    services: locations.flatMap((location) =>
-      location.services.map((service): DirectoryService => ({ ...service, code: service.code as ServiceCode | null, priceVisibility: service.priceVisibility as PriceVisibility })),
-    ),
+    locations: [
+      ...own.map((location) => toLocation(location, "OWN")),
+      ...[...rented.values()].map((location) => ({ ...toLocation(location, "RENTED"), sessions: sessions.get(location.id)! })),
+    ],
+    services: [
+      ...own.flatMap((location) => location.services.map((service) => toService(service, location.id))),
+      ...[...rented.keys()].flatMap((locationId) => row.dentistServices.map((service) => toService(service, locationId))),
+    ],
   };
-};
+}
 
 export class PrismaDirectoryRepository implements DirectoryRepository {
-  /** The address conditions of a search (area and service). */
+  /** The address conditions of a search (area; the service only for own addresses, whose services are the address's). */
   private async locationWhere(filters: DirectoryFilters, db: DbClient) {
     const where: Record<string, unknown> = { ...PUBLIC_LOCATION };
-    if (filters.service) where.services = { some: { code: filters.service } };
     const area = filters.area;
     if (area && "postalCodePrefix" in area) where.postalCode = { startsWith: area.postalCodePrefix };
     if (area && "municipality" in area) {
@@ -98,100 +151,134 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
     return where;
   }
 
-  /** Dentists whose name or clinic name contains the text (accent and case blind); null when no text was given. */
-  private async idsMatching(q: string | undefined, db: DbClient): Promise<string[] | null> {
-    const text = foldText(q ?? "");
-    if (!text) return null;
-    const rows = await db.user.findMany({
-      where: { ...LISTED_DENTIST, dentistProfile: { isNot: null }, practiceLinks: { some: { ...OWN_LINK, location: PUBLIC_LOCATION } } },
-      select: {
-        id: true,
-        dentistProfile: { select: { displayName: true } },
-        practiceLinks: { where: { ...OWN_LINK, location: PUBLIC_LOCATION }, select: { location: { select: { organization: { select: { publicName: true } } } } } },
-      },
-    });
-    return rows
-      .filter((row) => [row.dentistProfile?.displayName ?? "", ...row.practiceLinks.map((link) => link.location.organization.publicName)].some((name) => foldText(name).includes(text)))
-      .map((row) => row.id);
-  }
-
-  async search(filters: DirectoryFilters, { skip, take }: { skip: number; take: number }, db: DbClient = prisma) {
-    const [location, ids] = await Promise.all([this.locationWhere(filters, db), this.idsMatching(filters.q, db)]);
-    const profile = {
-      ...(filters.specialty ? { specialty: filters.specialty as never } : {}),
-      ...(filters.language ? { languages: { has: filters.language } } : {}),
-    };
-    const dentist = { ...LISTED_DENTIST, ...(ids ? { id: { in: ids } } : {}), dentistProfile: { is: profile } };
-    const where = { ...dentist, practiceLinks: { some: { ...OWN_LINK, location } } };
-    const [rows, total, pins] = await Promise.all([
-      db.user.findMany({
-        where,
-        orderBy: [{ dentistProfile: { displayName: "asc" } }, { id: "asc" }],
-        skip,
-        take,
-        select: {
-          id: true,
-          dentistProfile: { select: { displayName: true, specialty: true, languages: true, biography: true } },
-          // The card shows the addresses that matched the search.
-          practiceLinks: {
-            where: { ...OWN_LINK, location },
-            orderBy: { requestedAt: "asc" },
-            select: { location: { select: { ...LOCATION_FIELDS, services: { select: SERVICE_FIELDS, orderBy: { position: "asc" } } } } },
-          },
-        },
-      }),
-      db.user.count({ where }),
-      db.dentistLocation.findMany({
-        where: { ...OWN_LINK, dentist, location: { ...location, latitude: { not: null }, longitude: { not: null } } },
-        orderBy: [{ dentist: { dentistProfile: { displayName: "asc" } } }, { id: "asc" }],
-        take: MAX_MAP_PINS,
-        select: {
-          dentistId: true,
-          dentist: { select: { dentistProfile: { select: { displayName: true, specialty: true } } } },
-          location: { select: { id: true, municipality: true, latitude: true, longitude: true, organization: { select: { publicName: true } } } },
-        },
-      }),
-    ]);
+  /** Accepted rentals still to come within the window, shown by the renter and allowed by the chair's owner. */
+  private rentalWhere(location: Record<string, unknown>, now: Date, until: Date) {
     return {
-      items: (rows as DentistRow[]).map(toDentist),
-      total,
-      pins: pins.map((pin) => ({
-        dentistId: pin.dentistId,
-        displayName: pin.dentist.dentistProfile?.displayName ?? "",
-        specialty: pin.dentist.dentistProfile?.specialty ?? "GENERAL",
-        locationId: pin.location.id,
-        clinicName: pin.location.organization.publicName,
-        municipality: pin.location.municipality,
-        latitude: pin.location.latitude!,
-        longitude: pin.location.longitude!,
-      })),
+      status: "ACCEPTED" as const,
+      shownInDirectory: true,
+      endsAt: { gt: now },
+      startsAt: { lt: until },
+      chair: { listing: { is: { rentersInDirectory: true } }, location },
     };
   }
 
-  async findDentist(id: string, db: DbClient = prisma): Promise<DirectoryProfile | null> {
-    const row = await db.user.findFirst({
-      where: { id, ...LISTED_DENTIST, dentistProfile: { isNot: null }, practiceLinks: { some: { ...OWN_LINK, location: PUBLIC_LOCATION } } },
-      select: {
-        id: true,
-        dentistProfile: { select: { displayName: true, specialty: true, languages: true, biography: true } },
-        practiceLinks: {
-          where: { ...OWN_LINK, location: PUBLIC_LOCATION },
-          orderBy: { requestedAt: "asc" },
-          select: {
-            location: {
-              select: {
-                ...LOCATION_FIELDS,
-                services: { select: SERVICE_FIELDS, orderBy: { position: "asc" } },
-                openingHours: { select: { weekday: true, opensAt: true, closesAt: true }, orderBy: [{ weekday: "asc" }, { slot: "asc" }] },
-              },
+  private window(now: Date): Date {
+    return new Date(now.getTime() + DIRECTORY_SCHEDULE_DAYS * 86_400_000);
+  }
+
+  /** What a dentist row needs, with the own addresses and rentals limited to those that matched (a card) or all (a profile). */
+  private dentistSelect(ownLocation: Record<string, unknown>, rentals: Record<string, unknown>, withHours: boolean) {
+    return {
+      id: true,
+      dentistProfile: { select: { displayName: true, specialty: true, languages: true, biography: true } },
+      practiceLinks: {
+        where: { ...OWN_LINK, location: ownLocation },
+        orderBy: { requestedAt: "asc" as const },
+        select: {
+          location: {
+            select: {
+              ...LOCATION_FIELDS,
+              services: { select: SERVICE_FIELDS, orderBy: { position: "asc" as const } },
+              ...(withHours ? { openingHours: { select: { weekday: true, opensAt: true, closesAt: true }, orderBy: [{ weekday: "asc" as const }, { slot: "asc" as const }] } } : {}),
             },
           },
         },
       },
+      chairRentals: {
+        where: rentals,
+        orderBy: { startsAt: "asc" as const },
+        select: { startsAt: true, endsAt: true, workWeek: true, chair: { select: { location: { select: LOCATION_FIELDS } } } },
+      },
+      dentistServices: { select: SERVICE_FIELDS, orderBy: { position: "asc" as const } },
+    };
+  }
+
+  async search(filters: DirectoryFilters, { skip, take }: { skip: number; take: number }, now: Date = new Date(), db: DbClient = prisma) {
+    const until = this.window(now);
+    const area = await this.locationWhere(filters, db);
+    const ownLocation = { ...area, ...(filters.service ? { services: { some: { code: filters.service } } } : {}) };
+    const rentals = this.rentalWhere(area, now, until);
+    const profile = {
+      ...(filters.specialty ? { specialty: filters.specialty as never } : {}),
+      ...(filters.language ? { languages: { has: filters.language } } : {}),
+    };
+    const base = { ...LISTED_DENTIST, dentistProfile: { is: profile } };
+    const owners = { ...base, practiceLinks: { some: { ...OWN_LINK, location: ownLocation } } };
+    // Renters appear only once they have listed at least one service of their own (the address's belong to its owner).
+    const renters = { ...base, chairRentals: { some: rentals }, dentistServices: { some: filters.service ? { code: filters.service } : {} } };
+
+    // Everyone who matches, by name (accent and case blind for `q`), then one page of them.
+    const nameRows = await db.user.findMany({
+      where: { OR: [owners, renters] },
+      select: {
+        id: true,
+        dentistProfile: { select: { displayName: true } },
+        practiceLinks: { where: { ...OWN_LINK, location: ownLocation }, select: { location: { select: { organization: { select: { publicName: true } } } } } },
+        chairRentals: { where: rentals, select: { chair: { select: { location: { select: { organization: { select: { publicName: true } } } } } } } },
+      },
+    });
+    const text = foldText(filters.q ?? "");
+    const matched = nameRows
+      .filter((row) => {
+        if (!text) return true;
+        const names = [
+          row.dentistProfile?.displayName ?? "",
+          ...row.practiceLinks.map((link) => link.location.organization.publicName),
+          ...row.chairRentals.map((rental) => rental.chair.location.organization.publicName),
+        ];
+        return names.some((name) => foldText(name).includes(text));
+      })
+      .sort((a, b) => (a.dentistProfile?.displayName ?? "").localeCompare(b.dentistProfile?.displayName ?? "", "el") || a.id.localeCompare(b.id));
+    const ids = matched.map((row) => row.id);
+    const pageIds = ids.slice(skip, skip + take);
+
+    const rows = (await db.user.findMany({ where: { id: { in: pageIds } }, select: this.dentistSelect(ownLocation, rentals, false) })) as unknown as DentistRow[];
+    const byId = new Map(rows.map((row) => [row.id, toDentist(row, now, until)]));
+    const items = pageIds.map((id) => byId.get(id)!).filter((dentist) => dentist && dentist.locations.length);
+
+    // Map points of every match (not only this page): own addresses and rented ones.
+    const pinIds = ids.slice(0, MAX_MAP_PINS);
+    const pinRows = (await db.user.findMany({ where: { id: { in: pinIds } }, select: this.dentistSelect(ownLocation, rentals, false) })) as unknown as DentistRow[];
+    const pinById = new Map(pinRows.map((row) => [row.id, toDentist(row, now, until)]));
+    const pins: MapPin[] = [];
+    for (const id of pinIds) {
+      const dentist = pinById.get(id);
+      for (const location of dentist?.locations ?? []) {
+        if (!location.pin || pins.length >= MAX_MAP_PINS) continue;
+        pins.push({
+          dentistId: id,
+          displayName: dentist!.displayName,
+          specialty: dentist!.specialty,
+          locationId: location.id,
+          clinicName: location.clinicName,
+          municipality: location.municipality,
+          latitude: location.pin.latitude,
+          longitude: location.pin.longitude,
+          kind: location.kind,
+          addressLine1: location.addressLine1,
+          languages: dentist!.languages,
+          nextSession: location.kind === "RENTED" ? (location.sessions[0] ?? null) : null,
+        });
+      }
+    }
+    return { items, total: ids.length, pins };
+  }
+
+  async findDentist(id: string, now: Date = new Date(), db: DbClient = prisma): Promise<DirectoryProfile | null> {
+    const until = this.window(now);
+    const rentals = this.rentalWhere(PUBLIC_LOCATION, now, until);
+    const row = await db.user.findFirst({
+      where: {
+        id,
+        ...LISTED_DENTIST,
+        dentistProfile: { isNot: null },
+        OR: [{ practiceLinks: { some: { ...OWN_LINK, location: PUBLIC_LOCATION } } }, { chairRentals: { some: rentals }, dentistServices: { some: {} } }],
+      },
+      select: this.dentistSelect(PUBLIC_LOCATION, rentals, true),
     });
     if (!row) return null;
     const hours = new Map<string, OpeningDay[]>();
-    for (const { location } of row.practiceLinks) {
+    for (const { location } of row.practiceLinks as unknown as { location: { id: string; openingHours: { weekday: number; opensAt: number; closesAt: number }[] } }[]) {
       const days = new Map<number, OpeningDay>();
       for (const interval of location.openingHours) {
         const day = days.get(interval.weekday) ?? { weekday: interval.weekday, intervals: [] };
@@ -200,20 +287,23 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
       }
       hours.set(location.id, [...days.values()]);
     }
-    return { ...toDentist(row as DentistRow), hours };
+    return { ...toDentist(row as unknown as DentistRow, now, until), hours };
   }
 
-  async areas(db: DbClient = prisma) {
-    const links = await db.dentistLocation.findMany({
-      where: { ...OWN_LINK, dentist: { ...LISTED_DENTIST, dentistProfile: { isNot: null } }, location: PUBLIC_LOCATION },
-      select: { dentistId: true, location: { select: { municipality: true } } },
-    });
+  async areas(now: Date = new Date(), db: DbClient = prisma) {
+    const until = this.window(now);
+    const dentist = { ...LISTED_DENTIST, dentistProfile: { isNot: null } };
+    const [own, rented] = await Promise.all([
+      db.dentistLocation.findMany({ where: { ...OWN_LINK, dentist, location: PUBLIC_LOCATION }, select: { dentistId: true, location: { select: { municipality: true } } } }),
+      db.chairRental.findMany({
+        where: { ...this.rentalWhere(PUBLIC_LOCATION, now, until), renter: { ...dentist, dentistServices: { some: {} } } },
+        select: { renterId: true, chair: { select: { location: { select: { municipality: true } } } } },
+      }),
+    ]);
     const byArea = new Map<string, Set<string>>();
-    for (const link of links) {
-      const set = byArea.get(link.location.municipality) ?? new Set<string>();
-      set.add(link.dentistId);
-      byArea.set(link.location.municipality, set);
-    }
+    const add = (municipality: string, dentistId: string) => byArea.set(municipality, (byArea.get(municipality) ?? new Set<string>()).add(dentistId));
+    for (const link of own) add(link.location.municipality, link.dentistId);
+    for (const rental of rented) add(rental.chair.location.municipality, rental.renterId);
     return [...byArea].map(([municipality, dentists]) => ({ municipality, dentists: dentists.size })).sort((a, b) => a.municipality.localeCompare(b.municipality, "el"));
   }
 }

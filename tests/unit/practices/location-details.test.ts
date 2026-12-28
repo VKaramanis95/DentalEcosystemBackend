@@ -28,6 +28,16 @@ class InMemoryDetails implements LocationDetailsRepository {
   async replaceServices(id: string, items: LocationServiceInput[]) {
     this.services.set(id, items.map((item, position) => ({ ...item, id: `00000000-0000-4000-8000-00000000000${position}`, position, currency: "EUR" as const })));
   }
+  async getDentistServices(userId: string) {
+    return this.getServices(`dentist:${userId}`);
+  }
+  async replaceDentistServices(userId: string, items: LocationServiceInput[]) {
+    return this.replaceServices(`dentist:${userId}`, items);
+  }
+  specialties = new Map<string, string>();
+  async dentistSpecialty(userId: string) {
+    return this.specialties.get(userId) ?? null;
+  }
 }
 
 describe("opening hours rules", () => {
@@ -121,6 +131,28 @@ describe("LocationDetailsService", () => {
     expect((await practices.getOwnedLocation(owner.id, location.id)).reviewState).toBe("PENDING");
   });
 
+  it("keeps a dentist's own services (for the days they rent a chair); dentists only, same rules", async () => {
+    await expect(service.getMyServices(buildUser({ accountType: "PATIENT" }))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await service.getMyServices(other)).toEqual([]);
+    await expect(service.setMyServices(other, [{ code: null, customName: " ", durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" }])).rejects.toMatchObject({ code: "LOCATION_SERVICES_INVALID" });
+    const saved = await service.setMyServices(other, [{ code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "SIGNED_IN" }]);
+    expect(saved[0]).toMatchObject({ code: "CLEANING", priceVisibility: "SIGNED_IN" });
+    expect(await service.getMyServices(other)).toHaveLength(1);
+    expect(audit.entries.at(-1)).toMatchObject({ action: "dentists.services_updated", entityId: other.id, metadata: { services: 1 } });
+  });
+
+  it("gives a renter the usual services of their specialty once, without prices", async () => {
+    details.specialties.set(owner.id, "PERIODONTICS");
+    expect(await service.ensureDentistServices(owner.id, {} as never)).toBe(true);
+    expect((await service.getMyServices(owner)).map((item) => [item.code, item.durationMinutes, item.priceFromMinor])).toEqual([
+      ["PERIODONTAL", 60, null], ["CLEANING", 45, null], ["CHECKUP", 30, null],
+    ]);
+    expect(audit.entries.at(-1)).toMatchObject({ action: "dentists.services_updated", metadata: { automatic: true } });
+    expect(await service.ensureDentistServices(owner.id, {} as never)).toBe(false);
+    // Without a profile: the general dentist's.
+    await service.ensureDentistServices(other.id, {} as never);
+    expect((await service.getMyServices(other)).map((item) => item.code)).toEqual(["CHECKUP", "CLEANING", "FILLING"]);
+  });
 });
 
 describe("hours inside opening hours", () => {

@@ -7,6 +7,7 @@ import {
   dentistSlug,
   excerpt,
   featuredService,
+  nextSession,
   serviceNames,
   servicesAt,
   type DirectoryDentist,
@@ -41,7 +42,13 @@ const PriceResponse = z.discriminatedUnion("access", [
 const ServiceName = z.object({ code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable() });
 const PricedServiceResponse = ServiceName.extend({ durationMinutes: z.number().int(), price: PriceResponse });
 
+/** A working day where the dentist rents a chair: local date and hours. */
+const SessionResponse = z.object({ date: z.string(), intervals: z.array(z.object({ opens: z.string(), closes: z.string() })) });
+
 const PublicLocationResponse = z.object({
+  /** OWN: the dentist's clinic (weekly hours); RENTED: where they rent a chair (dated `sessions`, next 8 weeks). */
+  kind: z.enum(["OWN", "RENTED"]),
+  sessions: z.array(SessionResponse),
   id: z.string(),
   label: z.string().nullable(),
   clinicName: z.string(),
@@ -63,6 +70,8 @@ export const DentistCardResponse = z.object({
   services: z.array(ServiceName),
   serviceCount: z.number().int(),
   featuredService: PricedServiceResponse.nullable(),
+  /** The next day at a rented chair, for dentists who rent one. */
+  nextSession: SessionResponse.extend({ locationId: z.string(), municipality: z.string() }).nullable(),
 });
 
 export const MapPinResponse = z.object({
@@ -75,6 +84,11 @@ export const MapPinResponse = z.object({
   municipality: z.string(),
   latitude: z.number(),
   longitude: z.number(),
+  /** OWN: works at their own practice; RENTED: rents a chair here (`nextSession`: their next day here, or null). */
+  kind: z.enum(["OWN", "RENTED"]),
+  addressLine1: z.string(),
+  languages: z.array(z.string()),
+  nextSession: SessionResponse.nullable(),
 });
 
 export const DentistSearchResponse = z.object({ items: z.array(DentistCardResponse), pins: z.array(MapPinResponse) });
@@ -101,6 +115,8 @@ const toPrice = (service: PricedService): z.infer<typeof PricedServiceResponse> 
 });
 
 const toPublicLocation = (location: DirectoryLocation): z.infer<typeof PublicLocationResponse> => ({
+  kind: location.kind,
+  sessions: location.sessions,
   id: location.id,
   label: location.label,
   clinicName: location.clinicName,
@@ -124,6 +140,7 @@ export function toDentistCard(dentist: DirectoryDentist, signedIn: boolean, sear
     services: serviceNames(dentist.services),
     serviceCount: serviceNames(dentist.services, Number.MAX_SAFE_INTEGER).length,
     featuredService: featured ? toPrice(featured) : null,
+    nextSession: nextSession(dentist.locations),
   };
 }
 

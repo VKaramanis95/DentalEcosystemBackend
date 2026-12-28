@@ -68,6 +68,8 @@ export const CHAIR_SEARCH_CAP = 500;
 
 export interface ChairInput extends ChairContent {
   code: string;
+  /** Renters may appear at this address in "Find a dentist" (default true). Left out on edit: unchanged. */
+  rentersInDirectory?: boolean;
 }
 
 /** A chair with the address it belongs to, as its owner sees it. */
@@ -164,7 +166,8 @@ export class ChairsService {
       const code = oneLine(input.code);
       await this.assertCodeFree(locationId, code, null, tx);
       const now = this.now();
-      const chair = await this.deps.chairs.create({ locationId, code, listing: ChairListing.draft(input), rates: input.rates, createdById: user.id, now }, tx);
+      const listing = { ...ChairListing.draft(input), rentersInDirectory: input.rentersInDirectory ?? true };
+      const chair = await this.deps.chairs.create({ locationId, code, listing, rates: input.rates, createdById: user.id, now }, tx);
       await this.audit(AUDIT_ACTIONS.chairCreated, user.id, chair.id, meta, { locationId }, tx);
       return { chair, location };
     });
@@ -180,6 +183,7 @@ export class ChairsService {
         await this.deps.chairs.updateCode(chair.id, code, tx);
       }
       const changedLive = chair.listing.edit(input, this.now());
+      if (input.rentersInDirectory !== undefined) chair.listing.setRentersInDirectory(input.rentersInDirectory);
       await this.deps.chairs.saveListing(chair.listing, tx);
       await this.audit(AUDIT_ACTIONS.chairUpdated, user.id, chair.id, meta, { changedLive }, tx);
       return { chair: (await this.deps.chairs.findById(chair.id, tx))!, location, changedLive };

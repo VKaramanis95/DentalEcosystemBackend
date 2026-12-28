@@ -199,6 +199,8 @@ export interface RentalProps {
   cancelledById: string | null;
   cancelledSide: RentalSide | null;
   cancelReason: string | null;
+  /** The renter shows these days at this address in "Find a dentist" (25 Dec 2026); the owner must allow it too. */
+  shownInDirectory: boolean;
 }
 
 export type NewRentalProps = Omit<RentalProps, "id">;
@@ -253,6 +255,7 @@ export class ChairRental {
       cancelledById: null,
       cancelledSide: null,
       cancelReason: null,
+      shownInDirectory: true,
     };
   }
 
@@ -335,6 +338,12 @@ export class ChairRental {
   withdraw(now: Date): void {
     this.assertPending(now, "withdrawn");
     Object.assign(this.props, { status: "WITHDRAWN", decidedAt: now });
+  }
+
+  /** The renter chooses whether these days appear in "Find a dentist" (requests and accepted rentals). */
+  setShownInDirectory(shown: boolean): void {
+    if (this.props.status !== "PENDING" && this.props.status !== "ACCEPTED") throw new RentalStateError(this.props.status, "shown in Find a dentist");
+    this.props.shownInDirectory = shown;
   }
 
   toSnapshot(): RentalProps {

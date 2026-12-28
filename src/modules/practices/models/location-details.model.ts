@@ -138,6 +138,29 @@ export const SERVICE_CATALOG = [
 export const SERVICE_CODES = SERVICE_CATALOG.map((item) => item.code) as [ServiceCode, ...ServiceCode[]];
 export type ServiceCode = (typeof SERVICE_CATALOG)[number]["code"];
 
+/**
+ * A dentist's first services when they start renting a chair (25 Dec 2026): picked by specialty, with the catalogue's
+ * durations and no price ("price at the practice"), so they appear in "Find a dentist" at once and edit them later.
+ */
+export const DEFAULT_SERVICES_BY_SPECIALTY: Record<string, ServiceCode[]> = {
+  GENERAL: ["CHECKUP", "CLEANING", "FILLING"],
+  ORTHODONTICS: ["ORTHODONTIC_CONSULT", "CHECKUP"],
+  PERIODONTICS: ["PERIODONTAL", "CLEANING", "CHECKUP"],
+  SURGERY: ["EXTRACTION", "WISDOM_TOOTH", "IMPLANT"],
+  PEDIATRIC: ["PEDIATRIC", "CHECKUP", "CLEANING"],
+};
+
+export function defaultServices(specialty: string | null): LocationServiceInput[] {
+  const codes = DEFAULT_SERVICES_BY_SPECIALTY[specialty ?? "GENERAL"] ?? DEFAULT_SERVICES_BY_SPECIALTY.GENERAL!;
+  return codes.map((code) => ({
+    code,
+    customName: null,
+    durationMinutes: SERVICE_CATALOG.find((item) => item.code === code)!.durationMinutes,
+    priceFromMinor: null,
+    priceVisibility: "PUBLIC",
+  }));
+}
+
 export const MAX_SERVICES = 40;
 export const MIN_SERVICE_MINUTES = 5;
 export const MAX_SERVICE_MINUTES = 480;

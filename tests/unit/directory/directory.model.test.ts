@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dentistSlug, excerpt, featuredService, foldText, idFromSlug, parseArea, serviceNames, servicesAt, type DirectoryService } from "@/modules/directory/models/directory.model";
+import { dentistSlug, excerpt, featuredService, foldText, idFromSlug, nextSession, parseArea, rentalSessions, serviceNames, servicesAt, type DirectoryService } from "@/modules/directory/models/directory.model";
+import { zonedToUtc } from "@/platform/utils/zoned-time";
 import { priceFor } from "@/modules/practices";
 
 const ID = "3f2b8c1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f";
@@ -62,5 +63,41 @@ describe("directory model", () => {
     const services = [service({ position: 0 }), service({ locationId: "B", position: 0 }), service({ code: null, customName: "Όψεις πορσελάνης", position: 1 })];
     expect(serviceNames(services)).toEqual([{ code: "CLEANING", customName: null }, { code: null, customName: "Όψεις πορσελάνης" }]);
     expect(servicesAt(services, "B", false)).toEqual([{ code: "CLEANING", customName: null, durationMinutes: 45, price: { access: "VISIBLE", priceFromMinor: 4000 } }]);
+  });
+});
+
+describe("rental days in the directory", () => {
+  const TZ = "Europe/Athens";
+  const at = (local: string) => zonedToUtc(local.slice(0, 10), Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16)), TZ);
+  const week = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, intervals: [{ opensAt: 540, closesAt: 900 }] }));
+
+  it("turns rentals into dated working days per address, cut to the window and merged", () => {
+    const sessions = rentalSessions(
+      [
+        // Hourly: Tuesday 12 Jan 2027, 09:00–12:00 and 11:00–13:00 (two rentals, merged).
+        { locationId: "A", timezone: TZ, startsAt: at("2027-01-12T09:00"), endsAt: at("2027-01-12T12:00"), workWeek: null },
+        { locationId: "A", timezone: TZ, startsAt: at("2027-01-12T11:00"), endsAt: at("2027-01-12T13:00"), workWeek: null },
+        // Days: Fri 15 – Mon 18 Jan on the chair's weekday hours (the weekend is closed).
+        { locationId: "B", timezone: TZ, startsAt: at("2027-01-15T00:00"), endsAt: at("2027-01-19T00:00"), workWeek: week },
+        // Before the window: not shown.
+        { locationId: "A", timezone: TZ, startsAt: at("2027-01-05T09:00"), endsAt: at("2027-01-05T10:00"), workWeek: null },
+      ],
+      at("2027-01-10T00:00"),
+      at("2027-01-18T12:00"),
+    );
+    expect(sessions.get("A")).toEqual([{ date: "2027-01-12", intervals: [{ opens: "09:00", closes: "13:00" }] }]);
+    expect(sessions.get("B")).toEqual([
+      { date: "2027-01-15", intervals: [{ opens: "09:00", closes: "15:00" }] },
+      { date: "2027-01-18", intervals: [{ opens: "09:00", closes: "12:00" }] },
+    ]);
+  });
+
+  it("finds the next working day across rented addresses", () => {
+    const location = (id: string, sessions: { date: string; intervals: { opens: string; closes: string }[] }[]) => ({
+      kind: "RENTED" as const, sessions, id, label: null, clinicName: "C", addressLine1: "x", addressLine2: null, postalCode: "15125", municipality: id, timezone: TZ, pin: null,
+    });
+    expect(nextSession([location("Μαρούσι", [{ date: "2027-01-14", intervals: [{ opens: "09:00", closes: "15:00" }] }]), location("Αθήνα", [{ date: "2027-01-12", intervals: [{ opens: "17:00", closes: "21:00" }] }])]))
+      .toMatchObject({ date: "2027-01-12", municipality: "Αθήνα", intervals: [{ opens: "17:00" }] });
+    expect(nextSession([])).toBeNull();
   });
 });

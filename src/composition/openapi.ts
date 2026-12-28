@@ -479,6 +479,23 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The saved services", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/LocationService" } })) }, ...errors(400, 401, 403, 404) },
     },
   },
+  "/api/v1/users/me/services": {
+    get: {
+      tags: ["My account"],
+      summary: "My own services",
+      description: "Dentist accounts (403 otherwise). Shown in Find a dentist at the addresses where you rent a chair, on your rental days (an address's services belong to its owner).",
+      security: signedIn,
+      responses: { "200": { description: "Services", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/LocationService" } })) }, ...errors(401, 403) },
+    },
+    put: {
+      tags: ["My account"],
+      summary: "Set my own services",
+      description: "Same rules as an address's services (400 `LOCATION_SERVICES_INVALID`), including who sees each price.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocationServicesRequest" }) },
+      responses: { "200": { description: "The saved services", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/LocationService" } })) }, ...errors(400, 401, 403) },
+    },
+  },
   "/api/v1/service-catalog": {
     get: {
       tags: ["Practices"],
@@ -664,6 +681,17 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The rental with your rating", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 404, 409) },
     },
   },
+  "/api/v1/rentals/{id}/directory": {
+    put: {
+      tags: ["Chair rentals"],
+      summary: "Show these days in Find a dentist",
+      description: "The renter, for a request or an accepted rental (409 otherwise). When shown and the chair's owner allows it (`directory.allowedByOwner`), the renter appears in Find a dentist at this address on the rental days (next 8 weeks). Default: shown.",
+      security: signedIn,
+      parameters: [idParam("Rental id (UUID)")],
+      requestBody: { required: true, content: json({ type: "object", required: ["shown"], properties: { shown: { type: "boolean" } } }) },
+      responses: { "200": { description: "The rental", content: json(dataOf({ $ref: "#/components/schemas/Rental" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
   "/api/v1/rentals/{id}/withdraw": {
     post: {
       tags: ["Chair rentals"],
@@ -759,7 +787,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
       tags: ["Find a dentist"],
       summary: "Search dentists",
       description:
-        "Public (no sign-in). Dentists with a verified licence and at least one approved, active address of their own clinic; each card shows the addresses that matched. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
+        "Public (no sign-in). Dentists with a verified licence and either an approved, active address of their own clinic (`kind` OWN, weekly hours) or upcoming rental days at a chair whose owner allows it (`kind` RENTED, dated `sessions` for the next 8 weeks, with the dentist's own services); each card shows the addresses that matched and `nextSession`. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
       security: [],
       parameters: [
         { name: "q", in: "query", schema: { type: "string", maxLength: 80 } },

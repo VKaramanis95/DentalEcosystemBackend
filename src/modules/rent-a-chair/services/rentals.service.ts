@@ -42,6 +42,8 @@ export interface RentalsServiceDeps {
   notify?: Notifier;
   /** Active owners of an address (the host side of a rental). */
   locationOwnerIds?: (locationId: string, db?: DbClient) => Promise<string[]>;
+  /** Gives the renter the usual services of their specialty when they have none (shown in "Find a dentist"). */
+  ensureRenterServices?: (userId: string, db: TransactionClient) => Promise<boolean>;
 }
 
 export interface RentalRequestInput {
@@ -170,6 +172,8 @@ export class RentalsService {
       rental.accept(user.id, now);
       await this.deps.rentals.save(rental, tx);
       await this.audit(AUDIT_ACTIONS.rentalAccepted, user.id, rental.id, meta, {}, tx);
+      // The renter appears in "Find a dentist" on these days; without services of their own they get the usual ones.
+      await this.deps.ensureRenterServices?.(rental.renterId, tx);
       await this.notifyRental(rental.toSnapshot(), "RENTER", "RENTAL_ACCEPTED", tx);
 
       const others = await clashing(["PENDING"]);
@@ -209,6 +213,18 @@ export class RentalsService {
     }).catch(async (error: unknown) => {
       await this.deps.rentals.expireStale(now);
       throw error;
+    });
+    return this.details(rentalId);
+  }
+
+  /** The renter shows or hides these days at this address in "Find a dentist" (the owner must allow it too). */
+  async setShownInDirectory(user: User, rentalId: string, shown: boolean, meta: Partial<RequestMeta> = {}): Promise<RentalDetails> {
+    await this.deps.runInTransaction(async (tx) => {
+      const rental = await this.deps.rentals.findById(rentalId, tx);
+      if (!rental || rental.renterId !== user.id) throw new RentalNotFoundError();
+      rental.setShownInDirectory(shown);
+      await this.deps.rentals.save(rental, tx);
+      await this.audit(AUDIT_ACTIONS.rentalDirectoryChanged, user.id, rental.id, meta, { shown }, tx);
     });
     return this.details(rentalId);
   }

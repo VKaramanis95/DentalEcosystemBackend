@@ -10,6 +10,9 @@ const { usersService } = await import("@/modules/identity");
 const { practicesService, locationDetailsService } = await import("../helpers/practices");
 const { searchDentists, getPublicDentist, listDentistAreas } = await import("@/modules/directory");
 const { directoryService, toDentistCard, toPublicDentist } = await import("../helpers/directory");
+const { giveHours } = await import("../helpers/practices");
+const { chairsService, rentalsService } = await import("@/modules/rent-a-chair");
+const { addDays, zonedDate } = await import("@/platform/utils/zoned-time");
 
 const DOMAIN = "@find-dentist-flow.test.local";
 const email = (name: string): string => `${name}${DOMAIN}`;
@@ -133,6 +136,58 @@ describe("find a dentist flow", () => {
 
     const areas = (await call(listDentistAreas, {})).body.data;
     expect(areas).toEqual(expect.arrayContaining([expect.objectContaining({ municipality: "Μαρούσι" }), expect.objectContaining({ municipality: "Θεσσαλονίκη" })]));
+
+    // A dentist who rents a chair at Maria's address appears there on the rental days, with their own services.
+    const renterId = await createUser("kostas", { accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    await prisma.dentistProfile.create({ data: { userId: renterId, displayName: "Κώστας Ενοικιαστής", city: "Αθήνα", specialty: "PERIODONTICS", phone: "2105555555", languages: ["el"], biography: "Περιοδοντολόγος." } });
+    const { chair } = await chairsService.create(await load(maria.id), maria.location.id, {
+      code: "Έδρα Ε", description: "Φωτεινή έδρα με αναρρόφηση και αποστείρωση.", conditions: "", exclusions: "", facilities: [],
+      rates: [{ unit: "DAY", priceMinor: 8000, minimumUnits: 1, taxIncluded: true }],
+    });
+    await giveHours(await load(maria.id), maria.location.id, chair.id);
+    await chairsService.publish(await load(maria.id), chair.id);
+    const start = addDays(zonedDate(new Date(), "Europe/Athens"), 10);
+    const requested = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: start, endDate: addDays(start, 1) } });
+    expect(await ids({ q: "Ενοικιαστής" })).toEqual([]); // not before it is accepted
+    await rentalsService.accept(await load(maria.id), requested.rental.id);
+    // Accepting gave the renter the usual services of their specialty (no prices), so they appear at once.
+    expect((await locationDetailsService.getMyServices(await load(renterId))).map((item) => item.code)).toEqual(["PERIODONTAL", "CLEANING", "CHECKUP"]);
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([renterId]);
+    // Without any service they are not shown; they set their own with a price.
+    await locationDetailsService.setMyServices(await load(renterId), []);
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([]);
+    await locationDetailsService.setMyServices(await load(renterId), [{ code: "PERIODONTAL", customName: null, durationMinutes: 60, priceFromMinor: 9000, priceVisibility: "PUBLIC" }]);
+
+    const renterCard = (await call(searchDentists, { q: "ενοικιαστης" })).body.data.items[0];
+    expect(renterCard).toMatchObject({
+      id: renterId,
+      locations: [{ kind: "RENTED", clinicName: "Μαρία Παπαδοπούλου Clinic", municipality: "Μαρούσι", sessions: [{ date: start, intervals: [{ opens: "07:00", closes: "22:00" }] }, { date: addDays(start, 1) }] }],
+      nextSession: { date: start, municipality: "Μαρούσι" },
+      featuredService: { code: "PERIODONTAL", price: { access: "VISIBLE", priceFromMinor: 9000 } },
+    });
+    expect(await ids({ area: "μαρουσι", service: "PERIODONTAL" })).toContain(renterId);
+    // On the map both are at the same practice: the owner (OWN) and the renter (RENTED, with their next day there).
+    const mapPins = (await call(searchDentists, { area: "μαρουσι" })).body.data.pins.filter((pin: { locationId: string }) => pin.locationId === maria.location.id);
+    expect(mapPins).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dentistId: maria.id, kind: "OWN", nextSession: null }),
+      expect.objectContaining({ dentistId: renterId, kind: "RENTED", languages: ["el"], nextSession: { date: start, intervals: [{ opens: "07:00", closes: "22:00" }] } }),
+    ]));
+    expect(JSON.stringify(renterCard)).not.toContain("2105555555");
+    const renterProfile = (await call(getPublicDentist, { slug: renterId })).body.data;
+    expect(renterProfile.locations[0]).toMatchObject({ kind: "RENTED", hours: [], services: [{ code: "PERIODONTAL" }] });
+    expect(areas.map((area: { municipality: string }) => area.municipality)).toContain("Μαρούσι");
+
+    // The renter hides the days; the owner disallows renters; a cancellation removes them.
+    await rentalsService.setShownInDirectory(await load(renterId), requested.rental.id, false);
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([]);
+    await expect(call(getPublicDentist, { slug: renterId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await rentalsService.setShownInDirectory(await load(renterId), requested.rental.id, true);
+    await chairsService.update(await load(maria.id), chair.id, { code: "Έδρα Ε", description: "Φωτεινή έδρα με αναρρόφηση και αποστείρωση.", conditions: "", exclusions: "", facilities: [], rentersInDirectory: false });
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([]);
+    await chairsService.update(await load(maria.id), chair.id, { code: "Έδρα Ε", description: "Φωτεινή έδρα με αναρρόφηση και αποστείρωση.", conditions: "", exclusions: "", facilities: [], rentersInDirectory: true });
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([renterId]);
+    await rentalsService.cancel(await load(renterId), requested.rental.id, "Άλλαξαν τα σχέδια");
+    expect(await ids({ q: "ενοικιαστης" })).toEqual([]);
 
     // Moving the address clears the point (found again when the geocoder is on; off in tests).
     await practicesService.updateLocation(await load(maria.id), maria.location.id, { ...marousi, addressLine1: "Κηφισίας 20" });

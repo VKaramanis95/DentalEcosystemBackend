@@ -1,0 +1,163 @@
+import { prisma } from "@/platform/database/db";
+import type { DbClient, TransactionClient } from "@/platform/database/transaction";
+import { Appointment, type AppointmentProps, type AppointmentStatus, type NewAppointment } from "../models/appointment.model";
+import type { BusyTime } from "../models/availability.model";
+
+/** A visit with what each side sees of the other and of the place. */
+export interface AppointmentView {
+  appointment: Appointment;
+  dentist: { id: string; displayName: string; specialty: string | null };
+  patient: { id: string; name: string };
+  place: { locationId: string; kind: "OWN" | "RENTED"; clinicName: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string };
+}
+
+export type AppointmentScope = "upcoming" | "past";
+
+export interface AppointmentListQuery {
+  patientId?: string;
+  dentistId?: string;
+  scope: AppointmentScope;
+  now: Date;
+  skip: number;
+  take: number;
+}
+
+export interface AppointmentsRepository {
+  /** Locks the dentist and the patient (users rows, in a stable order) for the rest of the transaction. */
+  lockUsers(userIds: string[], tx: TransactionClient): Promise<void>;
+  create(props: NewAppointment, tx: TransactionClient): Promise<Appointment>;
+  findById(id: string, db?: DbClient): Promise<Appointment | null>;
+  save(appointment: Appointment, db?: DbClient): Promise<void>;
+  findView(id: string, db?: DbClient): Promise<AppointmentView | null>;
+  list(query: AppointmentListQuery, db?: DbClient): Promise<{ items: AppointmentView[]; total: number }>;
+  /** The dentist's confirmed visits overlapping [from, until), at any address. */
+  busy(dentistId: string, from: Date, until: Date, db?: DbClient): Promise<BusyTime[]>;
+  /** Whether the patient has a confirmed visit overlapping [from, until). */
+  patientBusy(patientId: string, from: Date, until: Date, db?: DbClient): Promise<boolean>;
+  countUpcomingForPatient(patientId: string, now: Date, db?: DbClient): Promise<number>;
+  /** Confirmed visits still to come at the address. */
+  countUpcomingAt(locationId: string, now: Date, db?: DbClient): Promise<number>;
+  /** Any visit ever at the address (history keeps the row). */
+  countAllAt(locationId: string, db?: DbClient): Promise<number>;
+  /** Confirmed visits still to come that use this rental. */
+  upcomingForRental(rentalId: string, now: Date, db?: DbClient): Promise<Appointment[]>;
+  countUpcomingByRental(rentalIds: string[], now: Date, db?: DbClient): Promise<Map<string, number>>;
+}
+
+type Row = AppointmentProps;
+
+const VIEW_SELECT = {
+  id: true, patientId: true, dentistId: true, locationId: true, rentalId: true, serviceCode: true, serviceName: true,
+  durationMinutes: true, priceFromMinor: true, currency: true, startsAt: true, endsAt: true, timezone: true, status: true,
+  patientNote: true, cancelledBy: true, cancelledById: true, cancelledAt: true, cancelReason: true, lateCancellation: true,
+  closedAt: true, createdAt: true,
+  dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true, specialty: true } } } },
+  patient: { select: { id: true, name: true, firstName: true, lastName: true } },
+  location: { select: { id: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, organization: { select: { publicName: true } } } },
+} as const;
+
+type ViewRow = Row & {
+  dentist: { id: string; name: string; dentistProfile: { displayName: string; specialty: string } | null };
+  patient: { id: string; name: string; firstName: string | null; lastName: string | null };
+  location: { id: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string; organization: { publicName: string } };
+};
+
+const PROPS_SELECT = Object.fromEntries(Object.entries(VIEW_SELECT).filter(([key]) => !["dentist", "patient", "location"].includes(key))) as Record<keyof Row, true>;
+
+const toAppointment = (row: Row): Appointment => Appointment.fromProps({ ...row, status: row.status as AppointmentStatus });
+
+const toView = (row: ViewRow): AppointmentView => ({
+  appointment: toAppointment(row),
+  dentist: { id: row.dentist.id, displayName: row.dentist.dentistProfile?.displayName ?? row.dentist.name, specialty: row.dentist.dentistProfile?.specialty ?? null },
+  patient: { id: row.patient.id, name: [row.patient.firstName, row.patient.lastName].filter(Boolean).join(" ") || row.patient.name },
+  place: {
+    locationId: row.location.id,
+    kind: row.rentalId ? "RENTED" : "OWN",
+    clinicName: row.location.organization.publicName,
+    addressLine1: row.location.addressLine1,
+    addressLine2: row.location.addressLine2,
+    postalCode: row.location.postalCode,
+    municipality: row.location.municipality,
+  },
+});
+
+const scopeWhere = (scope: AppointmentScope, now: Date) =>
+  scope === "upcoming" ? { status: "CONFIRMED" as const, endsAt: { gt: now } } : { OR: [{ status: { not: "CONFIRMED" as const } }, { endsAt: { lte: now } }] };
+
+export class PrismaAppointmentsRepository implements AppointmentsRepository {
+  async lockUsers(userIds: string[], tx: TransactionClient): Promise<void> {
+    const ids = [...new Set(userIds)].sort();
+    for (const id of ids) await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${id} FOR UPDATE`;
+  }
+
+  async create(props: NewAppointment, tx: TransactionClient): Promise<Appointment> {
+    const row = await tx.appointment.create({ data: props, select: PROPS_SELECT });
+    return toAppointment(row as Row);
+  }
+
+  async findById(id: string, db: DbClient = prisma): Promise<Appointment | null> {
+    const row = await db.appointment.findUnique({ where: { id }, select: PROPS_SELECT });
+    return row ? toAppointment(row as Row) : null;
+  }
+
+  async save(appointment: Appointment, db: DbClient = prisma): Promise<void> {
+    const p = appointment.toSnapshot();
+    await db.appointment.update({
+      where: { id: p.id },
+      data: { status: p.status, cancelledBy: p.cancelledBy, cancelledById: p.cancelledById, cancelledAt: p.cancelledAt, cancelReason: p.cancelReason, lateCancellation: p.lateCancellation, closedAt: p.closedAt },
+    });
+  }
+
+  async findView(id: string, db: DbClient = prisma): Promise<AppointmentView | null> {
+    const row = await db.appointment.findUnique({ where: { id }, select: VIEW_SELECT });
+    return row ? toView(row as unknown as ViewRow) : null;
+  }
+
+  async list(query: AppointmentListQuery, db: DbClient = prisma): Promise<{ items: AppointmentView[]; total: number }> {
+    const where = {
+      ...(query.patientId ? { patientId: query.patientId } : {}),
+      ...(query.dentistId ? { dentistId: query.dentistId } : {}),
+      ...scopeWhere(query.scope, query.now),
+    };
+    const [rows, total] = await Promise.all([
+      db.appointment.findMany({ where, select: VIEW_SELECT, orderBy: { startsAt: query.scope === "upcoming" ? "asc" : "desc" }, skip: query.skip, take: query.take }),
+      db.appointment.count({ where }),
+    ]);
+    return { items: (rows as unknown as ViewRow[]).map(toView), total };
+  }
+
+  async busy(dentistId: string, from: Date, until: Date, db: DbClient = prisma): Promise<BusyTime[]> {
+    const rows = await db.appointment.findMany({
+      where: { dentistId, status: "CONFIRMED", startsAt: { lt: until }, endsAt: { gt: from } },
+      select: { startsAt: true, endsAt: true },
+    });
+    return rows.map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
+  }
+
+  async patientBusy(patientId: string, from: Date, until: Date, db: DbClient = prisma): Promise<boolean> {
+    return (await db.appointment.count({ where: { patientId, status: "CONFIRMED", startsAt: { lt: until }, endsAt: { gt: from } } })) > 0;
+  }
+
+  async countUpcomingForPatient(patientId: string, now: Date, db: DbClient = prisma): Promise<number> {
+    return db.appointment.count({ where: { patientId, status: "CONFIRMED", endsAt: { gt: now } } });
+  }
+
+  async countUpcomingAt(locationId: string, now: Date, db: DbClient = prisma): Promise<number> {
+    return db.appointment.count({ where: { locationId, status: "CONFIRMED", endsAt: { gt: now } } });
+  }
+
+  async countAllAt(locationId: string, db: DbClient = prisma): Promise<number> {
+    return db.appointment.count({ where: { locationId } });
+  }
+
+  async upcomingForRental(rentalId: string, now: Date, db: DbClient = prisma): Promise<Appointment[]> {
+    const rows = await db.appointment.findMany({ where: { rentalId, status: "CONFIRMED", startsAt: { gt: now } }, select: PROPS_SELECT, orderBy: { startsAt: "asc" } });
+    return (rows as Row[]).map(toAppointment);
+  }
+
+  async countUpcomingByRental(rentalIds: string[], now: Date, db: DbClient = prisma): Promise<Map<string, number>> {
+    if (!rentalIds.length) return new Map();
+    const rows = await db.appointment.groupBy({ by: ["rentalId"], where: { rentalId: { in: rentalIds }, status: "CONFIRMED", startsAt: { gt: now } }, _count: { _all: true } });
+    return new Map(rows.filter((row) => row.rentalId).map((row) => [row.rentalId!, row._count._all]));
+  }
+}

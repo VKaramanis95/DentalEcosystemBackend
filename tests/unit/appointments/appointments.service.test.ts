@@ -1,0 +1,215 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { AppointmentsService } from "@/modules/appointments/services/appointments.service";
+import { Appointment, type AppointmentProps, type NewAppointment } from "@/modules/appointments/models/appointment.model";
+import type { AppointmentListQuery, AppointmentView, AppointmentsRepository } from "@/modules/appointments/repositories/appointments.repository";
+import { toAppointmentResponse } from "@/modules/appointments/dtos/appointments.dto";
+import type { DirectoryProfile } from "@/modules/directory";
+import { FakeAudit, FakeNotifier, fakeTransactionRunner } from "../../helpers/fakes";
+import { buildUser } from "../../helpers/users";
+
+const NOW = new Date("2027-01-11T06:00:00.000Z"); // Monday 08:00 Athens
+const DENTIST_ID = "11111111-1111-4111-8111-111111111111";
+const PATIENT_ID = "22222222-2222-4222-8222-222222222222";
+const OTHER_PATIENT = "33333333-3333-4333-8333-333333333333";
+const OWN = "44444444-4444-4444-8444-444444444444";
+const RENTED = "55555555-5555-4555-8555-555555555555";
+const SERVICE = "66666666-6666-4666-8666-666666666666";
+const MINE = "77777777-7777-4777-8777-777777777777";
+
+const place = (id: string, kind: "OWN" | "RENTED") => ({
+  kind, sessions: [], blocks: kind === "RENTED" ? [{ rentalId: "rental-1", startsAt: new Date("2027-01-13T07:00:00Z"), endsAt: new Date("2027-01-13T09:00:00Z") }] : [],
+  id, label: null, clinicName: kind === "OWN" ? "Smile" : "Host Clinic", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι",
+  timezone: "Europe/Athens", pin: null,
+});
+
+const profile = (): DirectoryProfile => ({
+  id: DENTIST_ID, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL", languages: ["el"], biography: "",
+  locations: [place(OWN, "OWN"), place(RENTED, "RENTED")],
+  services: [
+    { id: SERVICE, locationId: OWN, code: "CHECKUP", customName: null, durationMinutes: 30, priceFromMinor: 3000, priceVisibility: "PUBLIC", position: 0 },
+    { id: MINE, locationId: RENTED, code: null, customName: "Λεύκανση", durationMinutes: 60, priceFromMinor: 20000, priceVisibility: "HIDDEN", position: 0 },
+  ],
+  // Tuesday (weekday 2) 09:00–11:00 local at the own address.
+  hours: new Map([[OWN, [{ weekday: 2, intervals: [{ opensAt: 540, closesAt: 660 }] }]]]),
+});
+
+class InMemoryAppointments implements AppointmentsRepository {
+  rows: AppointmentProps[] = [];
+  locks: string[][] = [];
+  async lockUsers(ids: string[]) { this.locks.push([...ids].sort()); }
+  async create(props: NewAppointment) {
+    const row: AppointmentProps = { ...props, id: `a${this.rows.length + 1}`, status: "CONFIRMED", cancelledBy: null, cancelledById: null, cancelledAt: null, cancelReason: null, lateCancellation: false, closedAt: null, createdAt: NOW };
+    this.rows.push(row);
+    return Appointment.fromProps(row);
+  }
+  async findById(id: string) {
+    const row = this.rows.find((item) => item.id === id);
+    return row ? Appointment.fromProps(row) : null;
+  }
+  async save(appointment: Appointment) {
+    const p = appointment.toSnapshot();
+    this.rows = this.rows.map((row) => (row.id === p.id ? p : row));
+  }
+  async findView(id: string): Promise<AppointmentView | null> {
+    const row = this.rows.find((item) => item.id === id);
+    if (!row) return null;
+    return {
+      appointment: Appointment.fromProps(row),
+      dentist: { id: row.dentistId, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL" },
+      patient: { id: row.patientId, name: "Νίκος Ασθενής" },
+      place: { locationId: row.locationId, kind: row.rentalId ? "RENTED" : "OWN", clinicName: "Smile", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι" },
+    };
+  }
+  async list(query: AppointmentListQuery) {
+    const items = this.rows.filter((row) => (!query.patientId || row.patientId === query.patientId) && (!query.dentistId || row.dentistId === query.dentistId));
+    return { items: (await Promise.all(items.map((row) => this.findView(row.id)))) as AppointmentView[], total: items.length };
+  }
+  private confirmed(from: Date, until: Date) {
+    return this.rows.filter((row) => row.status === "CONFIRMED" && row.startsAt < until && row.endsAt > from);
+  }
+  async busy(dentistId: string, from: Date, until: Date) {
+    return this.confirmed(from, until).filter((row) => row.dentistId === dentistId).map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
+  }
+  async patientBusy(patientId: string, from: Date, until: Date) {
+    return this.confirmed(from, until).some((row) => row.patientId === patientId);
+  }
+  async countUpcomingForPatient(patientId: string, now: Date) {
+    return this.rows.filter((row) => row.patientId === patientId && row.status === "CONFIRMED" && row.endsAt > now).length;
+  }
+  async countUpcomingAt(locationId: string, now: Date) {
+    return this.rows.filter((row) => row.locationId === locationId && row.status === "CONFIRMED" && row.endsAt > now).length;
+  }
+  async countAllAt(locationId: string) {
+    return this.rows.filter((row) => row.locationId === locationId).length;
+  }
+  async upcomingForRental(rentalId: string, now: Date) {
+    return this.rows.filter((row) => row.rentalId === rentalId && row.status === "CONFIRMED" && row.startsAt > now).map((row) => Appointment.fromProps(row));
+  }
+  async countUpcomingByRental(rentalIds: string[], now: Date) {
+    const counts = new Map<string, number>();
+    for (const row of this.rows) if (row.rentalId && rentalIds.includes(row.rentalId) && row.status === "CONFIRMED" && row.startsAt > now) counts.set(row.rentalId, (counts.get(row.rentalId) ?? 0) + 1);
+    return counts;
+  }
+}
+
+describe("AppointmentsService", () => {
+  let repo: InMemoryAppointments;
+  let notifier: FakeNotifier;
+  let audit: FakeAudit;
+  let now: Date;
+  let service: AppointmentsService;
+  let listed: DirectoryProfile | null;
+  const patient = buildUser({ id: PATIENT_ID, firstName: "Νίκος", lastName: "Ασθενής", accountType: "PATIENT" });
+  const other = buildUser({ id: OTHER_PATIENT, accountType: "PATIENT" });
+  const dentist = buildUser({ id: DENTIST_ID, accountType: "DENTIST", verificationStatus: "VERIFIED" });
+  const booking = { dentistId: DENTIST_ID, locationId: OWN, serviceId: SERVICE, date: "2027-01-12", time: "09:00" };
+
+  beforeEach(() => {
+    repo = new InMemoryAppointments();
+    notifier = new FakeNotifier();
+    audit = new FakeAudit();
+    now = NOW;
+    listed = profile();
+    service = new AppointmentsService({
+      appointments: repo,
+      listedDentist: async (id) => (listed && id === listed.id ? listed : null),
+      audit,
+      runInTransaction: fakeTransactionRunner().run as never,
+      notify: notifier as never,
+      now: () => now,
+    });
+  });
+
+  it("lists free times of a service at an own address, minus the dentist's visits anywhere", async () => {
+    const free = await service.availability(`maria-papadopoulou-${DENTIST_ID}`, { locationId: OWN, serviceId: SERVICE, from: "2027-01-12", days: 2 });
+    expect(free).toMatchObject({ timezone: "Europe/Athens", durationMinutes: 30, firstDate: "2027-01-11" });
+    expect(free.days).toEqual([
+      { date: "2027-01-12", times: ["09:00", "09:15", "09:30", "09:45", "10:00", "10:15", "10:30"] },
+      { date: "2027-01-13", times: [] },
+    ]);
+    await service.book(patient, { ...booking, time: "09:30" });
+    const after = await service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, from: "2027-01-12", days: 1 });
+    expect(after.days[0]!.times).toEqual(["09:00", "10:00", "10:15", "10:30"]);
+    await expect(service.availability(DENTIST_ID, { locationId: OWN, serviceId: MINE, days: 1 })).rejects.toMatchObject({ code: "BOOKING_NOT_FOUND", details: { reason: "SERVICE" } });
+    listed = null;
+    await expect(service.availability(DENTIST_ID, { locationId: OWN, serviceId: SERVICE, days: 1 })).rejects.toMatchObject({ details: { reason: "DENTIST" } });
+  });
+
+  it("books instantly, freezes the service and tells both sides", async () => {
+    const view = await service.book(patient, { ...booking, note: "Πρώτη επίσκεψη" });
+    expect(repo.locks).toEqual([[DENTIST_ID, PATIENT_ID].sort()]);
+    expect(view.appointment.toSnapshot()).toMatchObject({
+      status: "CONFIRMED", serviceCode: "CHECKUP", durationMinutes: 30, priceFromMinor: 3000, rentalId: null,
+      startsAt: new Date("2027-01-12T07:00:00Z"), endsAt: new Date("2027-01-12T07:30:00Z"), timezone: "Europe/Athens", patientNote: "Πρώτη επίσκεψη",
+    });
+    expect(notifier.typesFor(DENTIST_ID)).toEqual(["APPOINTMENT_BOOKED"]);
+    expect(notifier.sent.find((item) => item.userId === DENTIST_ID)?.data).toMatchObject({ patient: "Νίκος Ασθενής", service: "CHECKUP" });
+    expect(notifier.typesFor(PATIENT_ID)).toEqual(["APPOINTMENT_CONFIRMED"]);
+    expect(audit.entries.at(-1)).toMatchObject({ action: "appointments.booked", entityType: "appointment" });
+    expect(toAppointmentResponse(view, PATIENT_ID, now)).toMatchObject({
+      role: "PATIENT", local: { date: "2027-01-12", start: "09:00", end: "09:30" }, cancel: { canCancel: true, late: false }, canComplete: false,
+      dentist: { slug: `maria-papadopoulou-${DENTIST_ID}` },
+    });
+  });
+
+  it("books a rented chair inside the rental's times and keeps a price the dentist does not show out", async () => {
+    const view = await service.book(patient, { dentistId: DENTIST_ID, locationId: RENTED, serviceId: MINE, date: "2027-01-13", time: "09:00" });
+    expect(view.appointment.toSnapshot()).toMatchObject({ rentalId: "rental-1", serviceCode: null, serviceName: "Λεύκανση", priceFromMinor: null });
+    // The rental ends at 11:00 local; a 60-minute visit can start at 10:00 at the latest.
+    await expect(service.book(other, { dentistId: DENTIST_ID, locationId: RENTED, serviceId: MINE, date: "2027-01-13", time: "10:15" })).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+  });
+
+  it("refuses taken, too soon, odd or non-patient bookings, overlaps and too many", async () => {
+    await service.book(patient, booking);
+    await expect(service.book(other, booking)).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+    await expect(service.book(other, { ...booking, time: "09:10" })).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+    await expect(service.book(dentist, { ...booking, time: "10:00" })).rejects.toMatchObject({ code: "APPOINTMENT_PATIENTS_ONLY" });
+    await expect(service.book(other, { ...booking, time: "10:00", note: "call me 6912345678" })).rejects.toMatchObject({ code: "APPOINTMENT_CONTACT_DETAILS" });
+    now = new Date("2027-01-12T05:30:00Z"); // 07:30 local: 09:00 is only 1.5 hours away
+    await expect(service.book(other, { ...booking, time: "09:15" })).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+    now = NOW;
+    repo.rows.push({ ...repo.rows[0]!, id: "elsewhere", dentistId: "someone-else", startsAt: new Date("2027-01-12T08:00:00Z"), endsAt: new Date("2027-01-12T09:00:00Z") });
+    await expect(service.book(patient, { ...booking, time: "10:00" })).rejects.toMatchObject({ code: "APPOINTMENT_OVERLAP" });
+    for (let i = 0; i < 4; i += 1) repo.rows.push({ ...repo.rows[0]!, id: `x${i}`, dentistId: "someone-else", startsAt: new Date(`2027-02-0${i + 1}T08:00:00Z`), endsAt: new Date(`2027-02-0${i + 1}T09:00:00Z`) });
+    await expect(service.book(patient, { ...booking, time: "09:30" })).rejects.toMatchObject({ code: "APPOINTMENT_LIMIT", details: { limit: 5 } });
+  });
+
+  it("lets either side cancel (late with a reason) and tells the other; the dentist closes past visits", async () => {
+    const first = await service.book(patient, booking);
+    notifier.sent = [];
+    const cancelled = await service.cancel(patient, first.appointment.id, null);
+    expect(cancelled.appointment.toSnapshot()).toMatchObject({ status: "CANCELLED", cancelledBy: "PATIENT", lateCancellation: false });
+    expect(notifier.sent.map((item) => [item.userId, item.type])).toEqual([[DENTIST_ID, "APPOINTMENT_CANCELLED"]]);
+    await expect(service.cancel(other, first.appointment.id, null)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const second = await service.book(patient, { ...booking, time: "10:00" });
+    now = new Date("2027-01-12T07:45:00Z"); // 09:45 local, 15 minutes before
+    await expect(service.cancel(dentist, second.appointment.id, "")).rejects.toMatchObject({ code: "APPOINTMENT_REASON_REQUIRED" });
+    await service.cancel(dentist, second.appointment.id, "Έκτακτο");
+    expect(notifier.sent.at(-1)).toMatchObject({ userId: PATIENT_ID, type: "APPOINTMENT_CANCELLED", data: { by: "DENTIST", reason: "Έκτακτο" } });
+
+    now = NOW;
+    const third = await service.book(patient, { ...booking, time: "10:30" });
+    now = new Date("2027-01-12T09:10:00Z"); // 11:10 local: 40 minutes after the start
+    await expect(service.complete(patient, third.appointment.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await service.markNoShow(dentist, third.appointment.id);
+    expect(notifier.sent.at(-1)).toMatchObject({ userId: PATIENT_ID, type: "APPOINTMENT_NO_SHOW" });
+    expect((await service.listForDentist(dentist, "past", { page: 1, limit: 20 })).meta.total).toBe(3);
+  });
+
+  it("cancels the renter's visits with a cancelled rental, tells the patients, and reports address use", async () => {
+    await service.book(patient, { dentistId: DENTIST_ID, locationId: RENTED, serviceId: MINE, date: "2027-01-13", time: "09:00" });
+    expect(await service.countForRentals(["rental-1", "other"])).toEqual(new Map([["rental-1", 1]]));
+    expect(await service.locationBlockers(RENTED, {} as never, "DEACTIVATE")).toEqual(["APPOINTMENTS"]);
+    notifier.sent = [];
+    const count = await service.cancelForRental({ id: "rental-1", renterId: DENTIST_ID }, { actorId: "host", side: "HOST", reason: "Βλάβη" }, {} as never);
+    expect(count).toBe(1);
+    expect(repo.rows[0]).toMatchObject({ status: "CANCELLED", cancelledBy: "SYSTEM", cancelledById: null });
+    expect(notifier.sent.map((item) => [item.userId, item.type, item.data.cause])).toEqual([
+      [PATIENT_ID, "APPOINTMENT_CANCELLED", "RENTAL_CANCELLED"],
+      [DENTIST_ID, "APPOINTMENT_CANCELLED", "RENTAL_CANCELLED"],
+    ]);
+    expect(await service.locationBlockers(RENTED, {} as never, "DEACTIVATE")).toEqual([]);
+    expect(await service.locationBlockers(RENTED, {} as never, "DELETE")).toEqual(["APPOINTMENT_HISTORY"]);
+  });
+});

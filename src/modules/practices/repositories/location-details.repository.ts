@@ -8,6 +8,11 @@ export interface LocationDetailsRepository {
   replaceOpeningHours(locationId: string, days: OpeningDay[], db?: DbClient): Promise<void>;
   getServices(locationId: string, db?: DbClient): Promise<LocationServiceItem[]>;
   replaceServices(locationId: string, items: LocationServiceInput[], db?: DbClient): Promise<void>;
+  /** A dentist's own services (shown where they rent a chair). */
+  getDentistServices(userId: string, db?: DbClient): Promise<LocationServiceItem[]>;
+  replaceDentistServices(userId: string, items: LocationServiceInput[], db?: DbClient): Promise<void>;
+  /** The dentist's specialty from their profile (read-only), or null without a profile. */
+  dentistSpecialty(userId: string, db?: DbClient): Promise<string | null>;
 }
 
 type HourRow = { weekday: number; opensAt: number; closesAt: number };
@@ -49,5 +54,28 @@ export class PrismaLocationDetailsRepository implements LocationDetailsRepositor
   async replaceServices(locationId: string, items: LocationServiceInput[], db: DbClient = prisma): Promise<void> {
     await db.locationService.deleteMany({ where: { locationId } });
     if (items.length) await db.locationService.createMany({ data: items.map((item, position) => ({ locationId, position, ...item })) });
+  }
+
+  async getDentistServices(userId: string, db: DbClient = prisma): Promise<LocationServiceItem[]> {
+    const rows = await db.dentistService.findMany({ where: { userId }, orderBy: { position: "asc" } });
+    return rows.map((row) => ({
+      id: row.id,
+      position: row.position,
+      code: row.code as ServiceCode | null,
+      customName: row.customName,
+      durationMinutes: row.durationMinutes,
+      priceFromMinor: row.priceFromMinor,
+      priceVisibility: row.priceVisibility as PriceVisibility,
+      currency: "EUR",
+    }));
+  }
+
+  async dentistSpecialty(userId: string, db: DbClient = prisma): Promise<string | null> {
+    return (await db.dentistProfile.findUnique({ where: { userId }, select: { specialty: true } }))?.specialty ?? null;
+  }
+
+  async replaceDentistServices(userId: string, items: LocationServiceInput[], db: DbClient = prisma): Promise<void> {
+    await db.dentistService.deleteMany({ where: { userId } });
+    if (items.length) await db.dentistService.createMany({ data: items.map((item, position) => ({ userId, position, ...item })) });
   }
 }

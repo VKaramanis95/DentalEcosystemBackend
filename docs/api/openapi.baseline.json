@@ -496,6 +496,9 @@
               "null"
             ]
           },
+          "rentersInDirectory": {
+            "type": "boolean"
+          },
           "reviewedAt": {
             "anyOf": [
               {
@@ -545,6 +548,7 @@
           "hours",
           "missingToPublish",
           "publishWhenApproved",
+          "rentersInDirectory",
           "needsCheck",
           "submittedAt",
           "reviewedAt",
@@ -951,6 +955,9 @@
               "null"
             ]
           },
+          "rentersInDirectory": {
+            "type": "boolean"
+          },
           "reviewedAt": {
             "anyOf": [
               {
@@ -1000,6 +1007,7 @@
           "hours",
           "missingToPublish",
           "publishWhenApproved",
+          "rentersInDirectory",
           "needsCheck",
           "submittedAt",
           "reviewedAt",
@@ -1327,6 +1335,9 @@
             },
             "maxItems": 3,
             "type": "array"
+          },
+          "rentersInDirectory": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1920,6 +1931,13 @@
                 "id": {
                   "type": "string"
                 },
+                "kind": {
+                  "enum": [
+                    "OWN",
+                    "RENTED"
+                  ],
+                  "type": "string"
+                },
                 "label": {
                   "type": [
                     "string",
@@ -1954,9 +1972,46 @@
                 },
                 "postalCode": {
                   "type": "string"
+                },
+                "sessions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "date": {
+                        "type": "string"
+                      },
+                      "intervals": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "closes": {
+                              "type": "string"
+                            },
+                            "opens": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "opens",
+                            "closes"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "intervals"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 }
               },
               "required": [
+                "kind",
+                "sessions",
                 "id",
                 "label",
                 "clinicName",
@@ -1969,6 +2024,53 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "nextSession": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "intervals": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "closes": {
+                          "type": "string"
+                        },
+                        "opens": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "opens",
+                        "closes"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "locationId": {
+                    "type": "string"
+                  },
+                  "municipality": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "date",
+                  "intervals",
+                  "locationId",
+                  "municipality"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "serviceCount": {
             "maximum": 9007199254740991,
@@ -2045,7 +2147,8 @@
           "locations",
           "services",
           "serviceCount",
-          "featuredService"
+          "featuredService",
+          "nextSession"
         ],
         "type": "object"
       },
@@ -2949,6 +3052,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "addressLine1": {
+            "type": "string"
+          },
           "clinicName": {
             "type": "string"
           },
@@ -2957,6 +3063,19 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "OWN",
+              "RENTED"
+            ],
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "latitude": {
             "type": "number"
@@ -2969,6 +3088,45 @@
           },
           "municipality": {
             "type": "string"
+          },
+          "nextSession": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "intervals": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "closes": {
+                          "type": "string"
+                        },
+                        "opens": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "opens",
+                        "closes"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "date",
+                  "intervals"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "slug": {
             "type": "string"
@@ -2993,7 +3151,11 @@
           "clinicName",
           "municipality",
           "latitude",
-          "longitude"
+          "longitude",
+          "kind",
+          "addressLine1",
+          "languages",
+          "nextSession"
         ],
         "type": "object"
       },
@@ -4130,6 +4292,13 @@
                 "id": {
                   "type": "string"
                 },
+                "kind": {
+                  "enum": [
+                    "OWN",
+                    "RENTED"
+                  ],
+                  "type": "string"
+                },
                 "label": {
                   "type": [
                     "string",
@@ -4272,11 +4441,48 @@
                   },
                   "type": "array"
                 },
+                "sessions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "date": {
+                        "type": "string"
+                      },
+                      "intervals": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "closes": {
+                              "type": "string"
+                            },
+                            "opens": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "opens",
+                            "closes"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "intervals"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "timezone": {
                   "type": "string"
                 }
               },
               "required": [
+                "kind",
+                "sessions",
                 "id",
                 "label",
                 "clinicName",
@@ -4476,6 +4682,22 @@
               "string",
               "null"
             ]
+          },
+          "directory": {
+            "additionalProperties": false,
+            "properties": {
+              "allowedByOwner": {
+                "type": "boolean"
+              },
+              "shown": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "shown",
+              "allowedByOwner"
+            ],
+            "type": "object"
           },
           "endsAt": {
             "format": "date-time",
@@ -4858,6 +5080,7 @@
           "decidedAt",
           "cancel",
           "chair",
+          "directory",
           "place",
           "owner",
           "renter",
@@ -5387,6 +5610,9 @@
             },
             "maxItems": 12,
             "type": "array"
+          },
+          "rentersInDirectory": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -9643,7 +9869,7 @@
     },
     "/api/v1/dentists": {
       "get": {
-        "description": "Public (no sign-in). Dentists with a verified licence and at least one approved, active address of their own clinic; each card shows the addresses that matched. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
+        "description": "Public (no sign-in). Dentists with a verified licence and either an approved, active address of their own clinic (`kind` OWN, weekly hours) or upcoming rental days at a chair whose owner allows it (`kind` RENTED, dated `sessions` for the next 8 weeks, with the dentist's own services); each card shows the addresses that matched and `nextSession`. `q` matches the dentist's or clinic's name (accents and case do not matter); `area` a municipality or a postal code (or its first digits). `pins` has the map points of every match (not only this page, at most 500). Prices: each dentist chooses per service who sees it; `price.access` is VISIBLE (with the price), SIGN_IN (sign in to see it) or ON_REQUEST (asked at the practice). `meta.signedIn` says whether the caller was signed in. Never shows email, phone numbers, chairs or rentals.",
         "parameters": [
           {
             "in": "query",
@@ -12489,6 +12715,113 @@
         ]
       }
     },
+    "/api/v1/rentals/{id}/directory": {
+      "put": {
+        "description": "The renter, for a request or an accepted rental (409 otherwise). When shown and the chair's owner allows it (`directory.allowedByOwner`), the renter appears in Find a dentist at this address on the rental days (next 8 weeks). Default: shown.",
+        "parameters": [
+          {
+            "description": "Rental id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "shown": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "shown"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rental"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Show these days in Find a dentist",
+        "tags": [
+          "Chair rentals"
+        ]
+      }
+    },
     "/api/v1/rentals/{id}/review": {
       "post": {
         "description": "After an accepted rental has ended, the renter rates the owner who accepted (as host) and the owner rates the renter, once each, within 14 days: 1–5 stars and an optional comment without contact details. A rating is shown once both sides have rated, or when the 14 days are over (`review.theirsWaiting` until then). 409 `RENTAL_REVIEW_NOT_ALLOWED` (`details.reason`: NOT_ACCEPTED, NOT_FINISHED, WINDOW_CLOSED), `RENTAL_REVIEW_EXISTS`.",
@@ -13207,6 +13540,144 @@
           }
         ],
         "summary": "Submit or correct my licence details",
+        "tags": [
+          "My account"
+        ]
+      }
+    },
+    "/api/v1/users/me/services": {
+      "get": {
+        "description": "Dentist accounts (403 otherwise). Shown in Find a dentist at the addresses where you rent a chair, on your rental days (an address's services belong to its owner).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/LocationService"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Services"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My own services",
+        "tags": [
+          "My account"
+        ]
+      },
+      "put": {
+        "description": "Same rules as an address's services (400 `LOCATION_SERVICES_INVALID`), including who sees each price.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationServicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/LocationService"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved services"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set my own services",
         "tags": [
           "My account"
         ]

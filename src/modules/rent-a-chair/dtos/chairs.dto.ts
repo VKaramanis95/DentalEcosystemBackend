@@ -66,6 +66,8 @@ const ChairContentFields = {
     .max(CHAIR_FACILITY_CODES.length)
     .refine((facilities) => new Set(facilities.map((facility) => facility.code)).size === facilities.length, { message: "Each facility once." })
     .default([]),
+  /** Renters may appear at this address with their rental days in "Find a dentist" (default true on create). */
+  rentersInDirectory: z.boolean().optional(),
 };
 
 /** PATCH /api/v1/chairs/{id} */
@@ -145,6 +147,8 @@ export const ChairResponse = z.object({
   missingToPublish: z.array(z.string()),
   /** The owner pressed Publish while the address waits for review: it is published when staff approve the address. */
   publishWhenApproved: z.boolean(),
+  /** Renters may appear at this address with their rental days in "Find a dentist". */
+  rentersInDirectory: z.boolean(),
   /** Published but not yet checked by staff since the last change. */
   needsCheck: z.boolean(),
   submittedAt: z.iso.datetime().nullable(),
@@ -218,6 +222,7 @@ export function toChairResponse(chair: ChairRecord, location: LocationSummary): 
     hours: toWeekResponse(chair.hours),
     missingToPublish: listing.missingToPublish(location.reviewState === "APPROVED", rates, chair.hours),
     publishWhenApproved: listing.publishWhenApproved,
+    rentersInDirectory: listing.rentersInDirectory,
     needsCheck: listing.needsCheck,
     submittedAt: iso(listing.submittedAt),
     reviewedAt: iso(listing.reviewedAt),

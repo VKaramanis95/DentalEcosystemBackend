@@ -1,4 +1,4 @@
-import { CancelRentalRequest, CreateRentalRequest, DeclineRentalRequest, RateRentalRequest, RentalListQuery, toRentalResponse, toRentalStandingResponse, toSideStandingResponse } from "../dtos/rentals.dto";
+import { CancelRentalRequest, CreateRentalRequest, DeclineRentalRequest, RateRentalRequest, RentalDirectoryRequest, RentalListQuery, toRentalResponse, toRentalStandingResponse, toSideStandingResponse } from "../dtos/rentals.dto";
 import { IdParams } from "@/platform/validation/id";
 import { metaFromNodeRequest } from "@/platform/utils/request-meta";
 import { parseInput, sendData, type RouteHandler } from "@/platform/middleware/api-handler";
@@ -62,6 +62,14 @@ export const withdrawRental: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
   sendData(res, 200, toRentalResponse(await rentalsService.withdraw(user, id, metaFromNodeRequest(req)), user.id));
+};
+
+/** PUT /api/v1/rentals/{id}/directory { shown } – renter: show these days in "Find a dentist" → 200 */
+export const setRentalDirectory: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const { shown } = parseInput(RentalDirectoryRequest, req.body);
+  sendData(res, 200, toRentalResponse(await rentalsService.setShownInDirectory(user, id, shown, metaFromNodeRequest(req)), user.id));
 };
 
 /** POST /api/v1/rentals/{id}/review { stars, comment? } → 200 (409 RENTAL_REVIEW_NOT_ALLOWED, RENTAL_REVIEW_EXISTS) */

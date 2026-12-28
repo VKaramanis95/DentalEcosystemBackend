@@ -109,6 +109,7 @@ const LISTING_SELECT = {
   rejectionReason: true,
   publishedAt: true,
   publishWhenApproved: true,
+  rentersInDirectory: true,
   facilities: { select: { code: true, availability: true, extraPriceMinor: true } },
   rates: {
     orderBy: [{ effectiveFrom: "asc" as const }, { id: "asc" as const }],

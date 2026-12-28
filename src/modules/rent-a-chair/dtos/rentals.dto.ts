@@ -105,6 +105,8 @@ export const RentalResponse = z.object({
     reason: z.string().nullable(),
   }),
   chair: z.object({ id: z.uuid(), code: z.string() }),
+  /** "Find a dentist" (25 Dec 2026): the renter shows these days at this address when both agree. */
+  directory: z.object({ shown: z.boolean(), allowedByOwner: z.boolean() }),
   place: z.object({
     municipality: z.string(),
     timezone: z.string(),
@@ -181,6 +183,7 @@ export function toRentalResponse(view: RentalDetails, viewerId: string, now: Dat
       reason: r.cancelReason,
     },
     chair: view.chair,
+    directory: { shown: r.shownInDirectory, allowedByOwner: view.rentersInDirectory },
     place: {
       municipality: view.location.municipality,
       timezone: view.location.timezone,
@@ -230,3 +233,6 @@ export const toSideStandingResponse = toStanding;
 export function toRentalStandingResponse(standing: RentalStanding): z.infer<typeof RentalStandingResponse> {
   return { renter: toStanding(standing.renter), host: toStanding(standing.host) };
 }
+
+/** PUT /api/v1/rentals/{id}/directory – the renter shows (or hides) these days in "Find a dentist". */
+export const RentalDirectoryRequest = z.object({ shown: z.boolean() });

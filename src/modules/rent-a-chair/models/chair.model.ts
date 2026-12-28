@@ -105,6 +105,8 @@ export interface ChairListingProps extends ChairContent {
   publishedAt: Date | null;
   /** Publish requested while the address waited for review; done when staff approve the address (25 Dec 2026). */
   publishWhenApproved: boolean;
+  /** The owner lets renters show this address and their rental days in "Find a dentist" (25 Dec 2026). */
+  rentersInDirectory: boolean;
 }
 
 export type ChairTextField = "description" | "conditions" | "exclusions";
@@ -239,12 +241,19 @@ export class ChairListing {
       rejectionReason: null,
       publishedAt: null,
       publishWhenApproved: false,
+      rentersInDirectory: true,
     };
   }
 
   get id(): string { return this.props.id; }
   get state(): ChairListingState { return this.props.state; }
   get publishWhenApproved(): boolean { return this.props.publishWhenApproved; }
+  get rentersInDirectory(): boolean { return this.props.rentersInDirectory; }
+
+  /** Whether renters may show this address and their days in "Find a dentist". Not a content change (no new check). */
+  setRentersInDirectory(allowed: boolean): void {
+    this.props.rentersInDirectory = allowed;
+  }
   get description(): string { return this.props.description; }
   get conditions(): string { return this.props.conditions; }
   get exclusions(): string { return this.props.exclusions; }

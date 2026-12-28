@@ -100,3 +100,12 @@ The owner can press Publish while the address waits for its review: the chair is
 
 ## 2026-12-25 – Username at sign-up, no staff approval
 The registration form asks for the public username and it applies at once; it only has to be free (case-insensitive) and follow the automatic rules (format, not the person's real names, no contact details or staff-like words). Staff no longer approve usernames; the review endpoints and the admin page were removed, and waiting names were made public by a migration.
+
+## 2026-12-25 – Renters appear in Find a dentist on their rental days
+A dentist who rents a chair is listed at that address on the days of accepted rentals (next 8 weeks), from the moment the owner accepts, with their own services. Both sides agree: the owner per chair (default on), the renter per rental (default on). Days come from the rentals, not typed by hand, so they are verified and disappear on cancellation. When appointments arrive, cancelling a rental day that has patient appointments will show the appointments first, notify the patients and count towards the cancellation limit.
+
+## 2026-12-25 — Renters get default services automatically
+
+Renters got lost entering hours, services, prices and durations. Hours already come from the rental; now, on the first
+accepted rental, a renter without services gets the usual services of their specialty (no prices). They edit them on
+the rentals page itself instead of the profile. Rejected: a separate setup wizard (more steps for the same result).

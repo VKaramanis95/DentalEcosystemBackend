@@ -1,4 +1,6 @@
 import { priceFor, type OpeningDay, type PriceAccess, type PriceVisibility, type ServiceCode } from "@/modules/practices";
+import { workBlocks } from "@/modules/rent-a-chair";
+import { zonedDate, zonedParts } from "@/platform/utils/zoned-time";
 
 /**
  * "Find a dentist" (25 Dec 2026): the public directory patients use without signing in.
@@ -11,7 +13,14 @@ import { priceFor, type OpeningDay, type PriceAccess, type PriceVisibility, type
  *   map point, the patient hours and the services. Never: email, phones, legal name, chairs or rentals.
  * - Prices: each dentist decides per service who sees it (everyone, signed-in users, nobody).
  * - Patients contact dentists through the platform (booking comes later), so no phone number is shown.
+ * - Dentists who rent a chair (25 Dec 2026) are listed too, at the chair's address and only on their rental days:
+ *   accepted rentals not yet ended, within the next DIRECTORY_SCHEDULE_DAYS, that the renter shows and the chair's
+ *   owner allows, once they have listed at least one service of their own (shown there instead of the address's).
+ *   A cancelled rental disappears at once.
  */
+
+/** How far ahead rental days are shown (and count for being listed). */
+export const DIRECTORY_SCHEDULE_DAYS = 56;
 
 export const DIRECTORY_PAGE_SIZE = 10;
 export const MAX_DIRECTORY_PAGE_SIZE = 30;
@@ -73,7 +82,16 @@ export interface DirectoryService {
   position: number;
 }
 
+/** One working day at a rented chair: the local date and the hours ("09:00"–"15:00"). */
+export interface WorkSession {
+  date: string;
+  intervals: { opens: string; closes: string }[];
+}
+
 export interface DirectoryLocation {
+  /** OWN: an address of the dentist's clinic (weekly patient hours); RENTED: where they rent a chair (dated sessions). */
+  kind: "OWN" | "RENTED";
+  sessions: WorkSession[];
   id: string;
   label: string | null;
   clinicName: string;
@@ -149,4 +167,73 @@ export function serviceNames(services: DirectoryService[], max = MAX_CARD_SERVIC
 /** The services of one address with the price the visitor may see. */
 export function servicesAt(services: DirectoryService[], locationId: string, signedIn: boolean): PricedService[] {
   return services.filter((service) => service.locationId === locationId).sort((a, b) => a.position - b.position).map((service) => priced(service, signedIn));
+}
+
+/** A rental as the directory needs it: when, at which address, and its working pattern. */
+export interface RentalSlot {
+  locationId: string;
+  timezone: string;
+  startsAt: Date;
+  endsAt: Date;
+  workWeek: OpeningDay[] | null;
+}
+
+const clock = (instant: Date, timeZone: string): string => {
+  const { hour, minute } = zonedParts(instant, timeZone);
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+};
+
+/**
+ * The working days of rentals between `from` and `until`, per address: each rental's working blocks (hourly: its
+ * hours; days and months: the chair's hours on each open day), cut to the window, grouped by local date and merged.
+ */
+export function rentalSessions(rentals: readonly RentalSlot[], from: Date, until: Date): Map<string, WorkSession[]> {
+  const byLocation = new Map<string, Map<string, [number, number][]>>();
+  for (const rental of rentals) {
+    for (const [start, end] of workBlocks(rental, rental.timezone)) {
+      const begin = Math.max(start, from.getTime());
+      const finish = Math.min(end, until.getTime());
+      if (begin >= finish) continue;
+      const date = zonedDate(new Date(begin), rental.timezone);
+      const days = byLocation.get(rental.locationId) ?? new Map<string, [number, number][]>();
+      days.set(date, [...(days.get(date) ?? []), [begin, finish]]);
+      byLocation.set(rental.locationId, days);
+    }
+  }
+  const timezones = new Map(rentals.map((rental) => [rental.locationId, rental.timezone]));
+  const result = new Map<string, WorkSession[]>();
+  for (const [locationId, days] of byLocation) {
+    const timeZone = timezones.get(locationId)!;
+    const sessions = [...days.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, blocks]) => {
+        const merged: [number, number][] = [];
+        for (const block of blocks.sort((a, b) => a[0] - b[0])) {
+          const last = merged.at(-1);
+          if (last && block[0] <= last[1]) last[1] = Math.max(last[1], block[1]);
+          else merged.push([...block]);
+        }
+        return {
+          date,
+          intervals: merged.map(([start, end]) => ({
+            opens: clock(new Date(start), timeZone),
+            closes: zonedDate(new Date(end), timeZone) !== date ? "24:00" : clock(new Date(end), timeZone),
+          })),
+        };
+      });
+    result.set(locationId, sessions);
+  }
+  return result;
+}
+
+/** The first upcoming working day across the dentist's rented addresses (for the result card). */
+export function nextSession(locations: readonly DirectoryLocation[]): (WorkSession & { locationId: string; municipality: string }) | null {
+  let best: (WorkSession & { locationId: string; municipality: string }) | null = null;
+  for (const location of locations) {
+    const first = location.sessions[0];
+    if (first && (!best || first.date < best.date || (first.date === best.date && first.intervals[0]!.opens < best.intervals[0]!.opens))) {
+      best = { ...first, locationId: location.id, municipality: location.municipality };
+    }
+  }
+  return best;
 }

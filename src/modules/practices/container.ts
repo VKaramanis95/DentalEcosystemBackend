@@ -32,4 +32,5 @@ export const registerLocationApprovedHandler = practicesService.onLocationApprov
 /** Other modules report here that an address is still in use (blocks deactivating and deleting it). */
 export const registerLocationUsageCheck = practicesService.addUsageCheck.bind(practicesService);
 
-
+/** rent-a-chair: give a dentist the usual services of their specialty when their first rental is accepted. */
+export const ensureDentistServices = locationDetailsService.ensureDentistServices.bind(locationDetailsService);

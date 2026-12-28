@@ -1,4 +1,4 @@
-export { getOwnedLocation, getLocationSummary, getLocationOwnerIds, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck } from "./container";
+export { getOwnedLocation, getLocationSummary, getLocationOwnerIds, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck, ensureDentistServices } from "./container";
 export { assertVerifiedDentist } from "./services/practices.service";
 export type { LocationApprovedHandler, LocationUsageCheck } from "./services/practices.service";
 export type { LocationBlocker } from "./errors/practices.errors";
@@ -8,7 +8,7 @@ export type { OrganizationSummary, PersonSummary } from "./contracts";
 export { addLocation, createClinic, deactivateClinic, deactivateLocation, deleteClinic, deleteLocation, listLocationReviews, listMyPractices, locateAddress, locateLocationAgain, setLocationPin, reactivateClinic, reactivateLocation, reviewLocation, updateClinic, updateLocation } from "./controllers/practices.controller";
 export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, LocateAddressRequest, MapPointResponse, ReviewLocationRequest, SetPinRequest } from "./dtos/practices.dto";
 export { PIN_SOURCES, PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "./models/practice.model";
-export { getLocationServices, getOpeningHours, getServiceCatalog, setLocationServices, setOpeningHours } from "./controllers/location-details.controller";
+export { getLocationServices, getMyServices, getOpeningHours, getServiceCatalog, setLocationServices, setMyServices, setOpeningHours } from "./controllers/location-details.controller";
 export { LocationServiceResponse, LocationServicesRequest, OpeningHoursRequest, OpeningHoursResponse, ServiceCatalogResponse, WeekResponse, OpeningHoursRequest as WeekRequest, toOpeningDays, toWeekResponse } from "./dtos/location-details.dto";
 export { PRICE_VISIBILITIES, SERVICE_CODES, WEEKDAYS, priceFor, assertInsideOpeningHours, clipToOpeningHours, formatClock, insideHours, isoWeekday, normalizeOpeningHours, parseClock, sameWeek } from "./models/location-details.model";
 export type { OpeningDay, PriceAccess, PriceVisibility, ServiceCode } from "./models/location-details.model";

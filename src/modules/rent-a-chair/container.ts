@@ -5,7 +5,7 @@ import { PrismaRentalsRepository } from "./repositories/rentals.repository";
 import { PrismaReviewsRepository } from "./repositories/reviews.repository";
 import { PrismaCommissionRepository } from "./repositories/commission.repository";
 import { CommissionService } from "./services/commission.service";
-import { getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck } from "@/modules/practices";
+import { ensureDentistServices, getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck } from "@/modules/practices";
 import { notificationsService } from "@/modules/notifications";
 import { ChairsService } from "./services/chairs.service";
 import { RentalsService } from "./services/rentals.service";
@@ -24,6 +24,7 @@ export const rentalsService = new RentalsService({
   commissionBasisPoints: (db) => commissionService.currentBasisPoints(db),
   notify: notificationsService,
   locationOwnerIds: getLocationOwnerIds,
+  ensureRenterServices: ensureDentistServices,
 });
 
 export const chairsService = new ChairsService({
