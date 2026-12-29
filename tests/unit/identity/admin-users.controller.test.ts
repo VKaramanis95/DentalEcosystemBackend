@@ -7,7 +7,7 @@ const requireAuth = vi.fn();
 const service = {
   list: vi.fn(),
   get: vi.fn(),
-  changeStatus: vi.fn(),
+  changeStatusWithEffects: vi.fn(),
   setVerification: vi.fn(),
   assignStaffRole: vi.fn(),
   revokeStaffRole: vi.fn(),
@@ -44,9 +44,9 @@ describe("admin-users.controller", () => {
     service.list.mockResolvedValue({ items: [buildUser()], meta: { page: 2, limit: 5, total: 6, totalPages: 2 } });
     const { res, result } = fakeResponse();
 
-    await controller.listUsers(fakeRequest({ query: { page: "2", limit: "5" } }), res, testContext);
+    await controller.listUsers(fakeRequest({ query: { page: "2", limit: "5", q: " maria ", status: "ACTIVE" } }), res, testContext);
 
-    expect(service.list).toHaveBeenCalledWith(actor, { page: 2, limit: 5 });
+    expect(service.list).toHaveBeenCalledWith(actor, { page: 2, limit: 5 }, { q: "maria", accountType: undefined, status: "ACTIVE" });
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       data: [expect.objectContaining({ id: TARGET_ID })],
@@ -72,7 +72,7 @@ describe("admin-users.controller", () => {
 
   it("changes status with the validated body and request meta", async () => {
     const actor = signInAs("ADMIN");
-    service.changeStatus.mockResolvedValue(buildUser({ status: "SUSPENDED" }));
+    service.changeStatusWithEffects.mockResolvedValue({ user: buildUser({ status: "SUSPENDED" }), effects: { appointmentsCancelled: 2 } });
     const { res, result } = fakeResponse();
 
     await controller.changeUserStatus(
@@ -81,11 +81,11 @@ describe("admin-users.controller", () => {
       testContext,
     );
 
-    expect(service.changeStatus).toHaveBeenCalledWith(actor, TARGET_ID, "SUSPENDED", {
+    expect(service.changeStatusWithEffects).toHaveBeenCalledWith(actor, TARGET_ID, "SUSPENDED", {
       ipAddress: "127.0.0.1",
       userAgent: "vitest",
     });
-    expect(result.body).toEqual({ data: expect.objectContaining({ status: "SUSPENDED" }) });
+    expect(result.body).toEqual({ data: expect.objectContaining({ status: "SUSPENDED" }), meta: { appointmentsCancelled: 2, rentalsCancelled: 0, rentalRequestsClosed: 0 } });
   });
 
   it("rejects an unknown status value with 400", async () => {

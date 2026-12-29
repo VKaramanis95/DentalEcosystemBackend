@@ -60,6 +60,12 @@ const EnvSchema = z.object({
    */
   REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
 
+  /**
+   * Secret for the scheduled-job endpoints (/api/v1/jobs/*), sent as `Authorization: Bearer <CRON_SECRET>` (what Vercel
+   * Cron sends by itself). At least 32 characters. Not set: the endpoints answer 503 and only `npm run jobs:run` works.
+   */
+  CRON_SECRET: z.string().min(32).optional(),
+
   /** Swagger page at /api/docs. Default: on in development and test, off in production. Set "true" or "false" to override. */
   API_DOCS_ENABLED: z.enum(["true", "false"]).optional(),
 }).superRefine((value, ctx) => {

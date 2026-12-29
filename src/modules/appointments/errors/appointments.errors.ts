@@ -56,6 +56,34 @@ export class AppointmentStateError extends AppError {
 }
 
 /** Phone numbers, emails or links in the note (400): contact goes through the platform. */
+/** The visit cannot be moved (409): `reason` STATUS, LATE (under 30 minutes to go), LIMIT (moved twice), SAME_TIME. */
+export class RescheduleNotAllowedError extends AppError {
+  constructor(reason: "STATUS" | "LATE" | "LIMIT" | "SAME_TIME") {
+    super("APPOINTMENT_RESCHEDULE", "This appointment cannot be moved to another time.", 409, { reason });
+  }
+}
+
+/** A patient saves at most 50 dentists (409). */
+export class FavoritesLimitError extends AppError {
+  constructor(limit: number) {
+    super("FAVORITES_LIMIT", `You can save up to ${limit} dentists.`, 409, { limit });
+  }
+}
+
+/** Booking needs the patient's mobile phone the first time (400). */
+export class PhoneRequiredError extends AppError {
+  constructor() {
+    super("PHONE_REQUIRED", "Give your mobile phone number: the dentist may need to call you about the appointment.", 400);
+  }
+}
+
+/** Not a usable mobile number (400): Greek mobiles 69…, or another country's number with + and its code. */
+export class PhoneInvalidError extends AppError {
+  constructor() {
+    super("PHONE_INVALID", "Give a mobile number: 69… for Greece, or + and the country code.", 400);
+  }
+}
+
 export class AppointmentContactDetailsError extends AppError {
   constructor() {
     super("APPOINTMENT_CONTACT_DETAILS", "Remove phone numbers, emails and links from the note.", 400);

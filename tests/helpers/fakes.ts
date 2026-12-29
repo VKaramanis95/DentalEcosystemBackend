@@ -49,8 +49,14 @@ export class InMemoryUsersRepository implements UsersRepository {
   async findById(id: string): Promise<User | null> {
     return this.users.get(id) ?? null;
   }
-  async list({ skip, take }: UserListQuery): Promise<{ items: User[]; total: number }> {
-    const all = [...this.users.values()];
+  async list({ skip, take, q, accountType, status }: UserListQuery): Promise<{ items: User[]; total: number }> {
+    const needle = q?.toLowerCase();
+    const all = [...this.users.values()].filter(
+      (user) =>
+        (!needle || user.email.toLowerCase().includes(needle) || user.name.toLowerCase().includes(needle)) &&
+        (!accountType || user.accountType === accountType) &&
+        (!status || user.status === status),
+    );
     return { items: all.slice(skip, skip + take), total: all.length };
   }
   async save(user: User): Promise<void> {
@@ -430,6 +436,16 @@ export class InMemoryRentalsRepository implements RentalsRepository {
   }
   async lockChair(chairId: string) {
     this.locks.push(chairId);
+  }
+  async openForUser(userId: string, now: Date) {
+    const found: ChairRental[] = [];
+    for (const rental of this.rentals.values()) {
+      const p = rental.toSnapshot();
+      if (!["PENDING", "ACCEPTED"].includes(p.status) || p.endsAt <= now) continue;
+      const view = (await this.findView(rental.id))!;
+      if (p.renterId === userId || view.owners.some((owner) => owner.id === userId)) found.push(this.copy(rental));
+    }
+    return found.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
   }
   async findOverlapping(chairId: string, startsAt: Date, endsAt: Date, statuses: RentalStatus[]) {
     return [...this.rentals.values()]

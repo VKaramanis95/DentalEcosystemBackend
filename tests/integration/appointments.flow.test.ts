@@ -6,7 +6,7 @@ assertTestDatabase();
 
 // Imported after the guard so nothing connects to a non-test database.
 const { prisma } = await import("@/platform/database/db");
-const { usersService } = await import("@/modules/identity");
+const { usersService, adminUsersService } = await import("@/modules/identity");
 const { practicesService, locationDetailsService, giveHours } = await import("../helpers/practices");
 const { getPublicDentist } = await import("@/modules/directory");
 const { appointmentsService, getAvailability, getNextTimes } = await import("@/modules/appointments");
@@ -81,13 +81,15 @@ describe("appointments flow", () => {
     expect(cards.body.data[0].places[0].days).toHaveLength(6);
 
     // Two patients ask for the same time at once: one gets it.
-    const booking = { dentistId: ownerId, locationId, serviceId, date: day, time: "09:00" };
+    const booking = { dentistId: ownerId, locationId, serviceId, date: day, time: "09:00", phone: "691 234 5678" };
     const results = await Promise.allSettled([
       appointmentsService.book(await load(patientId), booking),
       appointmentsService.book(await load(secondId), booking),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "SLOT_NOT_AVAILABLE" } });
+    // The mobile given at booking is saved for the next bookings.
+    expect(await prisma.patientContact.count({ where: { userId: { in: [patientId, secondId] }, phone: "+306912345678" } })).toBe(1);
     const after = await call(getAvailability, { slug: ownerId, locationId, serviceId, from: day, days: "1" });
     expect(after.body.data.days[0].times.slice(0, 2)).toEqual(["09:30", "09:45"]);
 
@@ -137,7 +139,7 @@ describe("appointments flow", () => {
     const renterService = renterProfile.locations[0].services.find((item: { code: string }) => item.code === "CHECKUP");
     const renterFree = await call(getAvailability, { slug: renterId, locationId, serviceId: renterService.id, from: rentalDay, days: "1" });
     expect(renterFree.body.data.days[0].times[0]).toBe("07:00");
-    const rented = await appointmentsService.book(await load(secondId), { dentistId: renterId, locationId, serviceId: renterService.id, date: rentalDay, time: "07:00" });
+    const rented = await appointmentsService.book(await load(secondId), { dentistId: renterId, locationId, serviceId: renterService.id, date: rentalDay, time: "07:00", phone: "6987654321" });
     expect(rented.place.kind).toBe("RENTED");
     expect((await rentalsService.get(await load(renterId), requested.rental.id)).appointments).toBe(1);
 
@@ -155,5 +157,49 @@ describe("appointments flow", () => {
     await expect(practicesService.setLocationActive(await load(ownerId), locationId, false)).resolves.toBeTruthy();
     const ownerDentistTold = await prisma.notification.findMany({ where: { userId: ownerId, type: { startsWith: "APPOINTMENT" } } });
     expect(ownerDentistTold.map((item: { type: string }) => item.type).sort()).toEqual(["APPOINTMENT_BOOKED", "APPOINTMENT_BOOKED", "APPOINTMENT_CANCELLED"]);
+
+    // Suspending the dentist cancels every upcoming visit of theirs; their patients are told, the dentist is not.
+    await practicesService.setLocationActive(await load(ownerId), locationId, true);
+    const fourthId = await createUser("fourth", { accountType: "PATIENT" });
+    const later = await appointmentsService.book(await load(fourthId), { ...booking, date: addDays(day, 2), time: "11:00" });
+    // The patient moves it to 11:30 the same day: same row, reminders sent again, the dentist told.
+    await prisma.appointment.update({ where: { id: later.appointment.id }, data: { reminderDaySentAt: new Date() } });
+    const times = await appointmentsService.rescheduleTimes(await load(fourthId), later.appointment.id, { from: addDays(day, 2), days: 1 });
+    expect(times.days[0]!.times).toContain("11:30");
+    expect(times.days[0]!.times).not.toContain("11:00");
+    await appointmentsService.reschedule(await load(fourthId), later.appointment.id, { date: addDays(day, 2), time: "11:30" });
+    const movedRow = await prisma.appointment.findUniqueOrThrow({ where: { id: later.appointment.id } });
+    expect(movedRow).toMatchObject({ rescheduleCount: 1, reminderDaySentAt: null, status: "CONFIRMED" });
+    expect(movedRow.startsAt.getTime() - later.appointment.startsAt.getTime()).toBe(30 * 60_000);
+    expect(await prisma.notification.count({ where: { userId: ownerId, type: "APPOINTMENT_RESCHEDULED" } })).toBe(1);
+    const supportId = await createUser("support", {});
+    await prisma.platformRoleAssignment.create({ data: { userId: supportId, role: "ADMIN" } });
+    const waiting = await prisma.appointment.count({ where: { dentistId: ownerId, status: "CONFIRMED", startsAt: { gt: new Date() } } });
+    expect(waiting).toBeGreaterThanOrEqual(1);
+    // The owner also has a chair rented out for later: suspension ends it (not counted against anyone).
+    const laterDay = addDays(zonedDate(new Date(), TZ), 12);
+    const again = await rentalsService.request(await load(renterId), chair.id, { period: { unit: "DAY", startDate: laterDay, endDate: laterDay } });
+    await rentalsService.accept(await load(ownerId), again.rental.id);
+    await expect(chairsService.findPublished(await load(renterId), chair.id)).resolves.toBeTruthy();
+    const ownerToldBefore = await prisma.notification.count({ where: { userId: ownerId } });
+    const { effects } = await adminUsersService.changeStatusWithEffects(await load(supportId), ownerId, "SUSPENDED");
+    expect(effects).toEqual({ appointmentsCancelled: waiting, rentalsCancelled: 1, rentalRequestsClosed: 0 });
+    expect(await prisma.chairRental.findUniqueOrThrow({ where: { id: again.rental.id } })).toMatchObject({ status: "CANCELLED", cancelledSide: null, cancelledById: supportId });
+    const renterTold = await prisma.notification.findMany({ where: { userId: renterId, type: "RENTAL_CANCELLED" }, orderBy: { createdAt: "desc" }, take: 1 });
+    expect(renterTold[0]!.data).toMatchObject({ by: "PLATFORM" });
+    // The suspended owner's chairs are no longer found.
+    await expect(chairsService.findPublished(await load(renterId), chair.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await prisma.appointment.findUniqueOrThrow({ where: { id: later.appointment.id } })).toMatchObject({ status: "CANCELLED", cancelledBy: "STAFF", cancelledById: supportId });
+    const fourthTold = await prisma.notification.findMany({ where: { userId: fourthId, type: "APPOINTMENT_CANCELLED" } });
+    expect(fourthTold.map((item) => (item.data as { cause?: string }).cause)).toEqual(["ACCOUNT_INACTIVE"]);
+    expect(await prisma.notification.count({ where: { userId: ownerId } })).toBe(ownerToldBefore);
+    const record = await appointmentsService.listForStaff(await load(supportId), fourthId, "patient", "past", { page: 1, limit: 20 });
+    expect(record.history).toMatchObject({ upcoming: 0, cancelled: 0, cancelledByOthers: 1 });
+    expect(record.items[0]!.appointment.id).toBe(later.appointment.id);
+
+    // Staff find people by part of the email, any case, with type and status filters.
+    const found = await adminUsersService.list(await load(supportId), { page: 1, limit: 20 }, { q: "FOURTH@APPOINTMENTS-FLOW", accountType: "PATIENT" });
+    expect(found.items.map((user) => user.id)).toEqual([fourthId]);
+    expect((await adminUsersService.list(await load(supportId), { page: 1, limit: 20 }, { q: "appointments-flow", status: "SUSPENDED" })).items.map((user) => user.id)).toEqual([ownerId]);
   });
 });

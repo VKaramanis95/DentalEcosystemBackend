@@ -110,3 +110,10 @@ export class CannotRemoveOwnSuperAdminError extends ValidationError {
     super("You cannot remove your own super admin role.");
   }
 }
+
+/** The password given to confirm closing the account is wrong (400). */
+export class WrongPasswordError extends AppError {
+  constructor() {
+    super("WRONG_PASSWORD", "The password is not correct.", 400);
+  }
+}

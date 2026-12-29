@@ -28,6 +28,9 @@ const SUBJECTS: Record<NotificationType, string> = {
   APPOINTMENT_CANCELLED: "Ένα ραντεβού ακυρώθηκε",
   APPOINTMENT_NO_SHOW: "Καταγράφηκε μη προσέλευση στο ραντεβού",
   APPOINTMENT_REMINDER: "Υπενθύμιση ραντεβού",
+  DENTIST_DAY_SUMMARY: "Τα σημερινά σας ραντεβού",
+  REVIEW_INVITE: "Πώς πήγε το ραντεβού σας;",
+  APPOINTMENT_RESCHEDULED: "Ένας ασθενής άλλαξε την ώρα του ραντεβού του",
   REVIEW_RECEIVED: "Νέα αξιολόγηση από ασθενή",
   REVIEW_REJECTED: "Το κείμενο της αξιολόγησης δεν εγκρίθηκε",
   ADMIN_REVIEW_TO_CHECK: "Αξιολόγηση για έλεγχο",
@@ -40,6 +43,7 @@ const SUBJECTS: Record<NotificationType, string> = {
 /** Readable labels for the details of appointment and review emails; other keys stay as they are. */
 const LABELS: Record<string, string> = {
   startsAt: "Ημερομηνία και ώρα",
+  previousStartsAt: "Προηγούμενη ώρα",
   service: "Υπηρεσία",
   dentist: "Οδοντίατρος",
   patient: "Ασθενής",
@@ -47,6 +51,10 @@ const LABELS: Record<string, string> = {
   address: "Διεύθυνση",
   reason: "Αιτιολογία",
   rating: "Αστέρια",
+  count: "Ραντεβού",
+  first: "Πρώτο ραντεβού",
+  times: "Ώρες",
+  date: "Ημερομηνία",
 };
 /** Keys that steer the site's wording, not meant for the reader. */
 const HIDDEN = new Set(["by", "cause", "part", "when"]);
@@ -55,10 +63,20 @@ const HIDDEN = new Set(["by", "cause", "part", "when"]);
 const greekDateTime = (iso: string) =>
   new Intl.DateTimeFormat("el-GR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Athens" }).format(new Date(iso));
 
+/** "2026-12-30" → "Τετάρτη 30 Δεκεμβρίου 2026". */
+const greekDate = (date: string) =>
+  new Intl.DateTimeFormat("el-GR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+
+const show = (key: string, value: unknown) => {
+  if ((key === "startsAt" || key === "previousStartsAt") && typeof value === "string") return greekDateTime(value);
+  if (key === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return greekDate(value);
+  return value;
+};
+
 export function renderEmail(type: NotificationType, data: NotificationData, link: string, websiteUrl: string, name: string) {
   const details = Object.entries(data)
     .filter(([key, value]) => value !== null && value !== "" && !HIDDEN.has(key))
-    .map(([key, value]) => `${LABELS[key] ?? key}: ${key === "startsAt" && typeof value === "string" ? greekDateTime(value) : value}`)
+    .map(([key, value]) => `${LABELS[key] ?? key}: ${show(key, value)}`)
     .join("\n");
   return {
     subject: SUBJECTS[type],

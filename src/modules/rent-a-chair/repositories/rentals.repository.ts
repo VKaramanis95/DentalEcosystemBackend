@@ -52,6 +52,8 @@ export interface RentalsRepository {
   lockChair(chairId: string, db: DbClient): Promise<void>;
   /** Rentals of the chair with one of these statuses whose period overlaps [startsAt, endsAt). */
   findOverlapping(chairId: string, startsAt: Date, endsAt: Date, statuses: RentalStatus[], db?: DbClient): Promise<ChairRental[]>;
+  /** Waiting requests and accepted rentals not ended yet where the user is the renter or owns the chair's clinic. */
+  openForUser(userId: string, now: Date, db?: DbClient): Promise<ChairRental[]>;
   /** Stores EXPIRED on waiting requests that have started. */
   expireStale(now: Date, db?: DbClient): Promise<number>;
   /** Cancellations this person made on this side since the given moment. */
@@ -210,6 +212,22 @@ export class PrismaRentalsRepository implements RentalsRepository {
 
   async lockChair(chairId: string, db: DbClient): Promise<void> {
     await db.$queryRaw`SELECT "id" FROM "chair_resources" WHERE "id" = ${chairId} FOR UPDATE`;
+  }
+
+  async openForUser(userId: string, now: Date, db: DbClient = prisma): Promise<ChairRental[]> {
+    const rows = await db.chairRental.findMany({
+      where: {
+        status: { in: ["PENDING", "ACCEPTED"] },
+        endsAt: { gt: now },
+        OR: [
+          { renterId: userId },
+          { chair: { location: { organization: { memberships: { some: { userId, role: "OWNER" as const, status: "ACTIVE" as const } } } } } },
+        ],
+      },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      select: RENTAL_FIELDS,
+    });
+    return rows.map(toRental);
   }
 
   async findOverlapping(chairId: string, startsAt: Date, endsAt: Date, statuses: RentalStatus[], db: DbClient = prisma): Promise<ChairRental[]> {

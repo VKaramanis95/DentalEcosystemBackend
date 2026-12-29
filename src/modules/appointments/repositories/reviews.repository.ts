@@ -27,6 +27,8 @@ export interface ReviewsRepository {
   findView(id: string, db?: DbClient): Promise<ReviewView | null>;
   /** Every review of the dentist (newest first), for the dentist. */
   listForDentist(dentistId: string, page: { skip: number; take: number }, db?: DbClient): Promise<{ items: ReviewView[]; total: number }>;
+  /** The reviews a patient wrote, newest first. */
+  listForPatient(patientId: string, page: { skip: number; take: number }, db?: DbClient): Promise<{ items: ReviewView[]; total: number }>;
   /** What the public sees: not hidden, newest first. */
   listPublic(dentistId: string, page: { skip: number; take: number }, db?: DbClient): Promise<{ items: ReviewView[]; total: number }>;
   summary(dentistId: string, db?: DbClient): Promise<RatingSummary>;
@@ -115,6 +117,10 @@ export class PrismaReviewsRepository implements ReviewsRepository {
 
   listForDentist(dentistId: string, page: { skip: number; take: number }, db: DbClient = prisma) {
     return this.page({ dentistId }, page, db);
+  }
+
+  listForPatient(patientId: string, page: { skip: number; take: number }, db: DbClient = prisma) {
+    return this.page({ patientId }, page, db);
   }
 
   listPublic(dentistId: string, page: { skip: number; take: number }, db: DbClient = prisma) {

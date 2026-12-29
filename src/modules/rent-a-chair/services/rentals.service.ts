@@ -1,5 +1,5 @@
 import { assertVerifiedDentist, type getLocationSummary, type isLocationOwner } from "@/modules/practices";
-import type { UserRead as User } from "@/modules/identity";
+import type { AccountDeactivatedHandler, UserRead as User } from "@/modules/identity";
 import { NOTIFICATION_LINKS, type NotificationData, type NotificationType, type Notifier } from "@/modules/notifications";
 import { ForbiddenError } from "@/platform/errors/app.errors";
 import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/platform/validation/pagination";
@@ -57,7 +57,8 @@ export interface RentalRequestInput {
  */
 export type RentalCancelledHandler = (
   rental: { id: string; renterId: string },
-  context: { actorId: string; side: RentalSide; reason: string | null },
+  /** `side` PLATFORM: staff ended it (e.g. an account was suspended). */
+  context: { actorId: string; side: RentalSide | "PLATFORM"; reason: string | null },
   db: TransactionClient,
 ) => Promise<number>;
 
@@ -316,6 +317,45 @@ export class RentalsService {
     const standing = await this.standing(user);
     return { view: await this.details(rentalId), standing: side === "RENTER" ? standing.renter : standing.host, appointmentsCancelled };
   }
+
+  /**
+   * For identity: an account that can no longer be used (suspended, closing, closed) leaves its chair rentals, as renter
+   * and as owner. Accepted rentals not ended yet are cancelled by the platform (never counted against anyone; the
+   * renter's patient visits there are cancelled too) and the other side is told; waiting requests are closed: the
+   * person's own requests withdrawn, requests to their chairs declined (the renter is told).
+   */
+  readonly endForDeactivatedAccount: AccountDeactivatedHandler = async (user, context, tx) => {
+    const now = this.now();
+    let rentalsCancelled = 0;
+    let rentalRequestsClosed = 0;
+    let appointmentsCancelled = 0;
+    for (const rental of await this.deps.rentals.openForUser(user.id, now, tx)) {
+      const asRenter = rental.renterId === user.id;
+      const status = rental.statusAt(now);
+      if (status === "ACCEPTED") {
+        rental.cancelByPlatform(context.actorId, now);
+        await this.deps.rentals.save(rental, tx);
+        let visits = 0;
+        for (const handler of this.cancelledHandlers) visits += await handler({ id: rental.id, renterId: rental.renterId }, { actorId: context.actorId, side: "PLATFORM", reason: null }, tx);
+        appointmentsCancelled += visits;
+        rentalsCancelled += 1;
+        await this.audit(AUDIT_ACTIONS.rentalCancelled, context.actorId, rental.id, {}, { side: "PLATFORM", cause: "ACCOUNT_INACTIVE", userId: user.id, appointmentsCancelled: visits }, tx);
+        await this.notifyRental(rental.toSnapshot(), asRenter ? "HOST" : "RENTER", "RENTAL_CANCELLED", tx, { by: "PLATFORM", reason: null, appointmentsCancelled: visits });
+      } else if (status === "PENDING") {
+        if (asRenter) {
+          rental.withdraw(now);
+        } else {
+          rental.decline(null, now, null);
+          await this.notifyRental(rental.toSnapshot(), "RENTER", "RENTAL_DECLINED", tx);
+        }
+        await this.deps.rentals.save(rental, tx);
+        rentalRequestsClosed += 1;
+      } else if (status === "EXPIRED" && rental.expire()) {
+        await this.deps.rentals.save(rental, tx);
+      }
+    }
+    return { rentalsCancelled, rentalRequestsClosed, appointmentsCancelled };
+  };
 
   /** How many cancellations the user made on each side within 90 days, and any block in force. */
   async standing(user: User): Promise<RentalStanding> {

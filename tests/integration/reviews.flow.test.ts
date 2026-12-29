@@ -8,7 +8,7 @@ const { prisma } = await import("@/platform/database/db");
 const { usersService } = await import("@/modules/identity");
 const { practicesService, locationDetailsService } = await import("../helpers/practices");
 const { getPublicDentist, searchDentists } = await import("@/modules/directory");
-const { appointmentsService, reviewsService, listDentistReviews } = await import("@/modules/appointments");
+const { appointmentsService, reviewsService, favoritesService, listDentistReviews } = await import("@/modules/appointments");
 
 const DOMAIN = "@reviews-flow.test.local";
 
@@ -97,5 +97,23 @@ describe("reviews flow", () => {
     expect(told.map((item: { type: string }) => item.type)).toContain("REVIEW_RECEIVED");
     const staffTold = (await prisma.notification.findMany({ where: { userId: adminId } })).map((item: { type: string }) => item.type);
     expect(staffTold.filter((type: string) => type === "ADMIN_REVIEW_TO_CHECK")).toHaveLength(2);
+
+    // The patient sees their own review (hidden ones too) on "My reviews".
+    const myReviews = await reviewsService.listMine(await load(patientId), { page: 1, limit: 20 });
+    expect(myReviews.meta.total).toBe(1);
+    expect(myReviews.items[0]!.dentist.id).toBe(dentistId);
+
+    // Favourites: saved once, listed as cards, removed; the dentist cannot save.
+    await favoritesService.add(await load(patientId), dentistId);
+    await favoritesService.add(await load(patientId), dentistId);
+    expect((await favoritesService.list(await load(patientId))).map((item) => item.id)).toEqual([dentistId]);
+    await expect(favoritesService.add(await load(dentistId), dentistId)).rejects.toMatchObject({ code: "APPOINTMENT_PATIENTS_ONLY" });
+    await favoritesService.remove(await load(patientId), dentistId);
+    expect(await favoritesService.ids(await load(patientId))).toEqual([]);
+
+    // The patient corrects their name.
+    const renamed = await usersService.renameMe(patientId, "Νικόλαος", "Δοκιμή");
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: patientId }, select: { name: true, firstName: true } })).toEqual({ name: "Νικόλαος Δοκιμή", firstName: "Νικόλαος" });
+    expect(renamed.name).toBe("Νικόλαος Δοκιμή");
   });
 });

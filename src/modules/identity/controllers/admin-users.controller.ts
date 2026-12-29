@@ -24,7 +24,7 @@ export const listUsers: RouteHandler = async (req, res) => {
   const { user: actor } = await requireAuth(req);
   requirePermission(actor, "users.read");
   const query = parseInput(ListUsersQuery, req.query);
-  const { items, meta } = await adminUsersService.list(actor, { page: query.page, limit: query.limit });
+  const { items, meta } = await adminUsersService.list(actor, { page: query.page, limit: query.limit }, { q: query.q, accountType: query.accountType, status: query.status });
   sendData(res, 200, items.map(toAdminUserResponse), { ...meta });
 };
 
@@ -46,8 +46,13 @@ export const changeUserStatus: RouteHandler = async (req, res) => {
   requirePermission(actor, "users.manage");
   const { id } = parseInput(UserIdParams, req.query);
   const { status } = parseInput(UpdateStatusRequest, req.body);
-  const user = await adminUsersService.changeStatus(actor, id, status, metaFromNodeRequest(req));
-  sendData(res, 200, toAdminUserResponse(user));
+  const { user, effects } = await adminUsersService.changeStatusWithEffects(actor, id, status, metaFromNodeRequest(req));
+  // What else ended because the account can no longer be used: upcoming visits, chair rentals, waiting rental requests.
+  sendData(res, 200, toAdminUserResponse(user), {
+    appointmentsCancelled: effects.appointmentsCancelled ?? 0,
+    rentalsCancelled: effects.rentalsCancelled ?? 0,
+    rentalRequestsClosed: effects.rentalRequestsClosed ?? 0,
+  });
 };
 
 /** PATCH /api/v1/users/{id}/verification – permission verification.review. Body: { verificationStatus } */

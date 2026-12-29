@@ -21,6 +21,7 @@ import { disconnectDatabase, prisma } from "@/platform/database/db";
  * It refuses to run when NODE_ENV is production.
  */
 
+const DEMO_PHONE = "+306900000000";
 const DEFAULT_COMMENT = "Ο γιατρός ήταν σούπερ καλός! Πολύ προσεκτικός, ευγενικός και εξήγησε τα πάντα με υπομονή.";
 
 function option(name: string): string | undefined {
@@ -91,7 +92,10 @@ async function main(): Promise<void> {
   const dentist = await usersService.loadSignedInUser(choice.dentistId);
 
   console.log(`1. ${patient.email} books ${choice.service} with ${dentist.email} at ${choice.clinicName}, ${choice.date} ${choice.time}`);
-  const booked = await appointmentsService.book(patient, { dentistId: choice.dentistId, locationId: choice.locationId, serviceId: choice.serviceId, date: choice.date, time: choice.time, note: "Δοκιμαστικό ραντεβού (demo)" });
+  // A patient without a mobile yet gets a test number (development only), as booking needs one.
+  const phone = (await appointmentsService.myPhone(patient)) ? null : DEMO_PHONE;
+  if (phone) console.log(`   (no mobile saved for ${patient.email}: the test number ${phone} is saved)`);
+  const booked = await appointmentsService.book(patient, { dentistId: choice.dentistId, locationId: choice.locationId, serviceId: choice.serviceId, date: choice.date, time: choice.time, note: "Δοκιμαστικό ραντεβού (demo)", phone });
   const appointmentId = booked.appointment.id;
   const minutes = booked.appointment.toSnapshot().durationMinutes;
 

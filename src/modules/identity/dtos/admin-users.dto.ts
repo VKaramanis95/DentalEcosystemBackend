@@ -17,7 +17,12 @@ export const UserIdParams = z.object({ id: z.uuid() });
 export const StaffRoleParams = z.object({ id: z.uuid(), role: z.enum(PLATFORM_ROLES) });
 
 /** GET /api/v1/users?page=1&limit=20 */
-export const ListUsersQuery = paginationQuery(["createdAt"]);
+/** GET /api/v1/users?q=&accountType=&status= – q: part of the name or email (2+ characters). */
+export const ListUsersQuery = paginationQuery(["createdAt"]).extend({
+  q: z.string().trim().min(2).max(100).optional(),
+  accountType: z.enum(ACCOUNT_TYPES).optional(),
+  status: z.enum(USER_STATUSES).optional(),
+});
 
 /** PATCH /api/v1/users/{id}/status */
 export const UpdateStatusRequest = z.object({ status: z.enum(USER_STATUSES) });

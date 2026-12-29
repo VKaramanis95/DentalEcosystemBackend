@@ -42,6 +42,9 @@ Better Auth (`/api/auth/*`) uses its own response format; `/api/v1/*` uses ours 
 | POST | `/api/auth/reset-password` | `newPassword, token` | The link works once, for 1 hour. Ends all sessions of the user and writes `auth.password_reset` to the audit log. Errors: `INVALID_TOKEN`, `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`. |
 | POST | `/api/auth/change-password` | `currentPassword, newPassword, revokeOtherSessions` | Signed in only. The website sends `revokeOtherSessions: true`: every other session ends and this device gets a new session token (`set-auth-token` header and `token` in the body). Writes `auth.password_changed` to the audit log. 5 attempts per 5 minutes. Errors: `INVALID_PASSWORD` (wrong current password), `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG`, 401 when not signed in. |
 | POST | `/api/auth/change-password` | `currentPassword, newPassword, revokeOtherSessions?` | |
+| GET | `/api/v1/users/me/export` | – | The user's data as a JSON file (GDPR access): account, profile, licences, phone, appointments, reviews, rentals, practices, notifications, activity. Built in `src/composition/data-export.ts`. |
+| POST | `/api/v1/users/me/closure` | – | `{ password }`: the user closes their account (GDPR erasure). CLOSURE_PENDING at once (sessions end, appointments and rentals cancelled); personal data erased after 30 days by `npm run jobs:run` (`src/composition/account-erasure.ts`). 400 `WRONG_PASSWORD`, 403 staff. |
+| PATCH | `/api/v1/users/me/name` | – | Patients correct `{ firstName, lastName }` (1–80 characters each); `name` is rebuilt. Professionals get 403 (their name is checked with the licence). |
 | GET | `/api/v1/users/me` | – | Who is signed in: account type, status, `limitedAccess`, verification, `staffRoles`, `permissions`. Works with limited access. |
 | GET | `/api/v1/health` | – | `{ data: { status: "ok" } }` |
 
@@ -55,9 +58,9 @@ email greetings only and is not returned by `/api/v1` responses. Missing names: 
 
 | Method | Path | Permission | Body | Result |
 |---|---|---|---|---|
-| GET | `/api/v1/users?page=1&limit=20` | users.read | – | `{ data: AdminUser[], meta: { page, limit, total, totalPages } }` |
+| GET | `/api/v1/users?q=&accountType=&status=&page=1&limit=20` | users.read | – | `{ data: AdminUser[], meta: { page, limit, total, totalPages } }`; `q` = part of the name or email (2+ characters) |
 | GET | `/api/v1/users/{id}` | users.read | – | `{ data: AdminUser }` |
-| PATCH | `/api/v1/users/{id}/status` | users.manage | `{ status }` | `{ data: AdminUser }` |
+| PATCH | `/api/v1/users/{id}/status` | users.manage | `{ status }` | `{ data: AdminUser, meta: { appointmentsCancelled } }`; suspending or closing cancels the person's upcoming appointments |
 | PATCH | `/api/v1/users/{id}/verification` | verification.review | `{ verificationStatus }` | `{ data: AdminUser }` |
 | POST | `/api/v1/users/{id}/staff-roles` | staff.manage | `{ role }` | `201 { data: AdminUser }`, 409 if already held |
 | DELETE | `/api/v1/users/{id}/staff-roles/{role}` | staff.manage | – | `{ data: AdminUser }`, 404 if not held |

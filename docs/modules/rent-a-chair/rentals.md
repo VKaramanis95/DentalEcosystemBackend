@@ -58,6 +58,23 @@ Not yet: payments and the Flexible fee, cancelling an accepted rental, calendars
 - The renter's upcoming patient visits at that chair are cancelled with it and the patients told (27 Dec 2026, see [appointments](../appointments/appointments.md)); `appointments` on each rental shows how many there are, `meta.appointmentsCancelled` how many were cancelled.
 - Payments and refunds are not part of this yet.
 
+## Suspended or closed accounts (29 Dec 2026)
+
+When staff suspend or close a dentist's account (any status in which they can no longer sign in), in the same
+transaction:
+
+- accepted rentals not ended yet, as renter or as owner, are **cancelled by the platform** at any time (the 48-hour rule
+  does not apply): `cancelledSide` is null and `cancelledById` the staff member, so it never counts towards anyone's
+  3-in-90-days limit; the renter's patient visits at that chair are cancelled too (patients told); the other side gets
+  RENTAL_CANCELLED with `by` PLATFORM;
+- waiting requests are closed: the person's own requests are withdrawn (the owner is not told), requests to their chairs
+  are declined (the renter gets RENTAL_DECLINED);
+- their chairs disappear from Find a chair (a chair is shown only while its clinic has an owner who can still use the
+  account).
+
+`PATCH /users/{id}/status` returns `meta.rentalsCancelled` and `meta.rentalRequestsClosed`. Reactivating brings none of
+it back.
+
 ## Hours: each chair has its own (23 Dec 2026)
 
 - The address's opening hours (`/locations/{id}/hours`) are only what the dentist offers his own patients, with the services.

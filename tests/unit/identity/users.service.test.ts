@@ -179,6 +179,17 @@ describe("UsersService", () => {
     ]);
   });
 
+  it("lets a patient correct their name and rebuilds `name`; professionals cannot", async () => {
+    const patient = buildUser({ accountType: "PATIENT", firstName: "Nikos", lastName: "Old", name: "Nikos Old" });
+    repo.add(patient);
+    const renamed = await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", { ipAddress: "1.1.1.1" });
+    expect([renamed.firstName, renamed.lastName, renamed.name]).toEqual(["Νίκος", "Παπαδόπουλος", "Νίκος Παπαδόπουλος"]);
+    expect(audit.entries.at(-1)).toMatchObject({ action: "users.renamed", metadata: { before: "Nikos Old", after: "Νίκος Παπαδόπουλος" } });
+    const dentist = buildUser({ id: "d-1", accountType: "DENTIST", verificationStatus: "VERIFIED" });
+    repo.add(dentist);
+    await expect(service.renameMe(dentist.id, "A", "B")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
   it("getMe throws 404 for an unknown user", async () => {
     await expect(service.getMe("missing")).rejects.toBeInstanceOf(UserNotFoundError);
   });

@@ -101,6 +101,12 @@ model User {
   rentalReviewsReceived  RentalReview[]           @relation("ReviewSubject")
   chairRentalsCancelled  ChairRental[]            @relation("RentalCanceller")
   rentalBlocks           RentalBlock[]
+  /// The mobile phone a patient gives for appointments (29 Dec 2026).
+  patientContact         PatientContact?
+  /// Dentists this patient saved, and patients who saved this dentist (29 Dec 2026).
+  favoriteDentists       FavoriteDentist[]        @relation("FavoriteOwner")
+  favoritedBy            FavoriteDentist[]        @relation("FavoriteDentist")
+  daySummaries           DentistDaySummary[]
   appointmentsAsPatient  Appointment[]            @relation("AppointmentPatient")
   appointmentsAsDentist  Appointment[]            @relation("AppointmentDentist")
   appointmentsCancelled  Appointment[]            @relation("AppointmentCanceller")
@@ -798,6 +804,43 @@ enum AppointmentCanceller {
   PATIENT
   DENTIST
   SYSTEM /// e.g. the dentist's chair rental for that day was cancelled
+  STAFF /// a staff member, with a reason; also when an account is suspended or closed
+}
+
+/// The dentist's morning summary of the day's appointments was sent (one row per dentist and local date).
+model DentistDaySummary {
+  dentistId String
+  dentist   User     @relation(fields: [dentistId], references: [id], onDelete: Cascade)
+  /// Local date (Greek time), "YYYY-MM-DD".
+  date      String
+  sentAt    DateTime @default(now())
+
+  @@id([dentistId, date])
+  @@map("dentist_day_summaries")
+}
+
+/// A dentist a patient saved (29 Dec 2026), to find and book again quickly. Shown only to that patient.
+model FavoriteDentist {
+  patientId String
+  patient   User     @relation("FavoriteOwner", fields: [patientId], references: [id], onDelete: Cascade)
+  dentistId String
+  dentist   User     @relation("FavoriteDentist", fields: [dentistId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([patientId, dentistId])
+  @@index([patientId, createdAt])
+  @@map("favorite_dentists")
+}
+
+/// The patient's mobile phone for appointments (29 Dec 2026), "+" and digits (e.g. +306912345678). Asked at the first
+/// booking; the dentist sees it only on an upcoming or recent visit with this patient, and staff see it.
+model PatientContact {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phone     String
+  updatedAt DateTime @updatedAt
+
+  @@map("patient_contacts")
 }
 
 /// A patient's visit with a dentist at a listed address (27 Dec 2026). Booked at once in a free time of the dentist:
@@ -835,6 +878,11 @@ model Appointment {
   /// When the dentist marked it completed or no-show.
   closedAt         DateTime?
   /// Reminders to the patient: the day before (24 hours) and 2 hours before; each sent once.
+  /// Times the patient moved the visit to another free time (at most 2), and when last.
+  /// When the patient was invited to review the completed visit (the day after, once).
+  reviewInviteSentAt DateTime?
+  rescheduleCount  Int                   @default(0)
+  rescheduledAt    DateTime?
   reminderDaySentAt   DateTime?
   reminderHoursSentAt DateTime?
   createdAt        DateTime              @default(now())

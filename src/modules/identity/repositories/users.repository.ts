@@ -1,11 +1,15 @@
 import { prisma } from "@/platform/database/db";
 import type { DbClient } from "@/platform/database/transaction";
-import { User } from "../models/user.model";
+import { User, type AccountType, type UserStatus } from "../models/user.model";
 
 /** The only place that reads and writes users through Prisma. Maps Prisma records <-> the User model. */
 export interface UserListQuery {
   skip: number;
   take: number;
+  /** Part of the name or email, any case. */
+  q?: string;
+  accountType?: AccountType;
+  status?: UserStatus;
 }
 
 export interface UsersRepository {
@@ -42,10 +46,16 @@ export class PrismaUsersRepository implements UsersRepository {
     return row ? User.fromPersistence(row) : null;
   }
 
-  async list({ skip, take }: UserListQuery, db: DbClient = prisma): Promise<{ items: User[]; total: number }> {
+  async list({ skip, take, q, accountType, status }: UserListQuery, db: DbClient = prisma): Promise<{ items: User[]; total: number }> {
+    const contains = q ? { contains: q, mode: "insensitive" as const } : undefined;
+    const where = {
+      ...(contains ? { OR: [{ email: contains }, { name: contains }] } : {}),
+      ...(accountType ? { accountType } : {}),
+      ...(status ? { status } : {}),
+    };
     const [rows, total] = await Promise.all([
-      db.user.findMany({ select: USER_SELECT, orderBy: { createdAt: "desc" }, skip, take }),
-      db.user.count(),
+      db.user.findMany({ where, select: USER_SELECT, orderBy: { createdAt: "desc" }, skip, take }),
+      db.user.count({ where }),
     ]);
     return { items: rows.map((row) => User.fromPersistence(row)), total };
   }
@@ -55,6 +65,9 @@ export class PrismaUsersRepository implements UsersRepository {
     await db.user.update({
       where: { id: state.id },
       data: {
+        name: state.name,
+        firstName: state.firstName,
+        lastName: state.lastName,
         emailVerified: state.emailVerified,
         status: state.status,
         verificationStatus: state.verificationStatus,

@@ -142,3 +142,54 @@ Patients are reminded 24 hours and 2 hours before a confirmed visit, by notifica
 columns, claimed in the same transaction as the notification). A visit booked after a reminder's moment skips that
 reminder. One scheduled command (`npm run jobs:run`, every 5 minutes) runs reminders and then the email outbox, so the
 server needs no other schedule. SMS and a dentist morning summary are left for later.
+
+## 2026-12-28 — Staff and appointments
+
+An account that can no longer sign in (suspended, closing, closed) loses its upcoming appointments: they are
+cancelled as STAFF in the status change's transaction and only the other side is told, without the reason (a
+person's account status is private). Restricted accounts keep theirs. Staff with users.read see a person's
+appointments and a short record (completed, no-shows, own and late cancellations); support.manage can cancel one with
+a reason both sides see, never counted as late. The admin Users section of the website now uses real data, with
+search by name or email.
+
+## 2026-12-29 — Patient's mobile phone
+
+As on Doctoranytime, the patient gives a mobile phone at the first booking (kept for the next ones, changeable). The
+dentist of the visit sees it from booking until 7 days after the start (not on cancelled visits), so the practice can
+call about delays or changes; staff see it too. Greek numbers must be mobiles. No SMS confirmation of the number for
+now (needs an SMS provider). Kept in its own table, owned by appointments, not on the user account.
+
+## 2026-12-29 — Suspension ends chair rentals
+
+A suspended or closed dentist's accepted chair rentals not ended yet (as renter or owner) are cancelled by the platform,
+without counting towards anyone's cancellation limit, together with the renter's patient visits there; waiting requests
+are withdrawn or declined; their chairs leave Find a chair. Reactivating restores nothing.
+
+## 2026-12-29 — Patients move their appointments
+
+The patient can move a confirmed visit to another free time of the same dentist, address and service, until 30 minutes
+before and at most twice per visit; the dentist is told and reminders restart. Dentists still only cancel; a
+dentist-proposed new time that the patient accepts is left for later.
+
+## 2026-12-29 — Real patient and dentist home pages
+
+The demo patient pages (home, my reviews, favourites, profile) and the dentist's home page now use real data.
+Patients save favourite dentists (heart on card and profile, up to 50, private) and book again from them or from
+a past visit. Patients can correct their name; professionals cannot (their name is checked with the licence). The
+patient profile shows only what is stored: name, email and the mobile for appointments (no city or language).
+
+## 2026-12-29 — Morning summary, review invitations, closing an account
+
+Dentists get one summary of the day's visits from 07:00; patients one invitation to review from 10:00 the day after a
+completed visit (last 7 days only). Users can download their data (JSON) and close their account with their password:
+it stops at once (CLOSURE_PENDING, sessions ended, upcoming appointments and rentals cancelled), support can reopen it
+within 30 days, then the personal data is erased (status ANONYMIZED: name "Ανώνυμος", email replaced, sign-in data,
+username, phone, favourites, notifications, profile, licences, staff roles and time off deleted). Appointments, reviews,
+rentals, practices and the audit log stay without personal data. Staff cannot close their own account. Export and
+erasure live in composition because they touch every module's tables.
+
+## 2026-12-29 — Scheduled jobs as endpoints
+
+Every scheduled job is also an endpoint (`/api/v1/jobs/run` for all, `/api/v1/jobs/{job}` for one), protected by
+`CRON_SECRET` as a Bearer token, so the platform can run on hosts without cron (Vercel Cron, external schedulers).
+`npm run jobs:run` stays for servers with cron and runs the same code (`src/composition/jobs/`). See docs/jobs.md.

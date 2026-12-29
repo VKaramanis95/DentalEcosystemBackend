@@ -3,7 +3,8 @@ import { metaFromNodeRequest } from "@/platform/utils/request-meta";
 import { parseInput, sendData, type RouteHandler } from "@/platform/middleware/api-handler";
 import { requireAuth } from "@/modules/identity";
 import { z } from "zod";
-import { appointmentsService, reviewsService } from "../container";
+import { appointmentsService, favoritesService, reviewsService } from "../container";
+import { toDentistCard } from "@/modules/directory";
 import {
   AppointmentListQuery,
   AvailabilityQuery,
@@ -25,6 +26,12 @@ import {
   toNextTimesResponse,
   toTimeOffPlaces,
   toTimeOffResponse,
+  StaffAppointmentListQuery,
+  StaffCancelRequest,
+  toStaffAppointmentResponse,
+  PhoneRequest,
+  RescheduleRequest,
+  RescheduleTimesQuery,
 } from "../dtos/appointments.dto";
 
 /**
@@ -67,6 +74,51 @@ export const listDentistAppointments: RouteHandler = async (req, res) => {
   const { scope, page, limit } = parseInput(AppointmentListQuery, req.query);
   const { items, meta } = await appointmentsService.listForDentist(user, scope, { page, limit });
   sendData(res, 200, items.map((view) => toAppointmentResponse(view, user.id)), { ...meta });
+};
+
+/** GET /api/v1/appointments/{id}/reschedule-times?from=&days= – the patient's free times to move the visit to */
+export const getRescheduleTimes: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const query = parseInput(RescheduleTimesQuery, req.query);
+  sendData(res, 200, await appointmentsService.rescheduleTimes(user, id, query));
+};
+
+/** POST /api/v1/appointments/{id}/reschedule { date, time } – the patient moves the visit; the dentist is told */
+export const rescheduleAppointment: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const input = parseInput(RescheduleRequest, req.body);
+  sendData(res, 200, toAppointmentResponse(await appointmentsService.reschedule(user, id, input, metaFromNodeRequest(req)), user.id));
+};
+
+/** GET /api/v1/appointments/phone – the patient's own mobile for appointments */
+export const getMyPhone: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  sendData(res, 200, { phone: await appointmentsService.myPhone(user) });
+};
+
+/** PUT /api/v1/appointments/phone { phone } – the patient changes it */
+export const setMyPhone: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { phone } = parseInput(PhoneRequest, req.body);
+  sendData(res, 200, { phone: await appointmentsService.setMyPhone(user, phone, metaFromNodeRequest(req)) });
+};
+
+/** GET /api/v1/appointments/staff?userId=&side=&scope= – staff (users.read): a person's visits and record */
+export const listStaffAppointments: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { userId, side, scope, page, limit } = parseInput(StaffAppointmentListQuery, req.query);
+  const { items, meta, history } = await appointmentsService.listForStaff(user, userId, side, scope, { page, limit });
+  sendData(res, 200, items.map((view) => toStaffAppointmentResponse(view)), { ...meta, history });
+};
+
+/** POST /api/v1/appointments/{id}/staff-cancel { reason } – staff (support.manage), until the start */
+export const staffCancelAppointment: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  const { reason } = parseInput(StaffCancelRequest, req.body);
+  sendData(res, 200, toStaffAppointmentResponse(await appointmentsService.cancelByStaff(user, id, reason, metaFromNodeRequest(req))));
 };
 
 /** GET /api/v1/appointments/{id} – for its patient or dentist */
@@ -137,6 +189,43 @@ export const listReceivedReviews: RouteHandler = async (req, res) => {
   const { page, limit } = parseInput(ReviewsPageQuery, req.query);
   const { items, meta, summary } = await reviewsService.listReceived(user, { page, limit });
   sendData(res, 200, items.map(toReviewResponse), { ...meta, summary: toRatingSummary(summary) });
+};
+
+/** GET /api/v1/reviews/mine – the patient's own reviews with their states */
+export const listMyReviews: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { page, limit } = parseInput(ReviewsPageQuery, req.query);
+  const { items, meta } = await reviewsService.listMine(user, { page, limit });
+  sendData(res, 200, items.map(toReviewResponse), { ...meta });
+};
+
+// ── Favourite dentists ───────────────────────────────────
+
+/** GET /api/v1/favorites – the patient's saved dentists still listed, as search cards */
+export const listFavorites: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  sendData(res, 200, (await favoritesService.list(user)).map((dentist) => toDentistCard(dentist, true)));
+};
+
+/** GET /api/v1/favorites/ids – the saved dentist ids (for the hearts) */
+export const listFavoriteIds: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  sendData(res, 200, { ids: await favoritesService.ids(user) });
+};
+
+/** PUT /api/v1/favorites/{id} – save a listed dentist; DELETE removes it */
+export const addFavorite: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  await favoritesService.add(user, id);
+  sendData(res, 200, { ids: await favoritesService.ids(user) });
+};
+
+export const removeFavorite: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req);
+  const { id } = parseInput(IdParams, req.query);
+  await favoritesService.remove(user, id);
+  sendData(res, 200, { ids: await favoritesService.ids(user) });
 };
 
 /** POST /api/v1/reviews/{id}/reply – the dentist's one reply (public once approved) */

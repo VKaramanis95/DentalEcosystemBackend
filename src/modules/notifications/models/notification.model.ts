@@ -35,6 +35,12 @@ export const NOTIFICATION_TYPES = {
   APPOINTMENT_CANCELLED: { email: true },
   /** To the patient: the dentist marked that they did not come. */
   APPOINTMENT_NO_SHOW: { email: true },
+  /** To the dentist: the patient moved the visit (data.startsAt the new time, data.previousStartsAt the old one). */
+  APPOINTMENT_RESCHEDULED: { email: true },
+  /** To the dentist, from 07:00 on a day with confirmed visits (data.date, data.count, data.first, data.times). */
+  DENTIST_DAY_SUMMARY: { email: true },
+  /** To the patient, from 10:00 the day after a completed visit with no review yet (data.dentist, data.startsAt). */
+  REVIEW_INVITE: { email: true },
   /** To the patient: 24 hours (data.when DAY) or 2 hours (HOURS) before (data.dentist, data.clinic, data.address). */
   APPOINTMENT_REMINDER: { email: true },
   /** To the dentist: a patient reviewed a visit (data.rating, data.service). */
@@ -93,5 +99,6 @@ export const NOTIFICATION_LINKS = {
   dentistAppointments: "/dashboard/dentist/appointments",
   patientAppointments: "/dashboard/client/appointments",
   dentistReviews: "/dashboard/dentist/appointments?view=reviews",
+  patientReviews: "/dashboard/client/reviews",
   adminVerification: "/admin/verification",
 } as const;

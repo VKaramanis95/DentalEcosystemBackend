@@ -26,6 +26,12 @@ const NamePart = z
 /** First and last name at sign-up (POST /api/auth/sign-up/email, fields `firstName`, `lastName`). */
 export const SignUpNamesInput = z.object({ firstName: NamePart, lastName: NamePart });
 
+/** POST /api/v1/users/me/closure { password } – the user closes their own account. */
+export const CloseMyAccountRequest = z.object({ password: z.string().min(1).max(256) });
+
+/** PATCH /api/v1/users/me/name { firstName, lastName } – patients correct their name (dentists' names are verified with the licence). */
+export const UpdateMyNameRequest = z.object({ firstName: NamePart, lastName: NamePart });
+
 /**
  * GET /api/v1/users/me – who is signed in, their account type, verification and permissions.
  * The website, admin panel and Flutter app use it to decide which dashboard and menus to show.

@@ -276,6 +276,43 @@ describe("RentalsService", () => {
     await expect(service.cancel(owner, late.rental.id, null)).rejects.toMatchObject({ code: "RENTAL_CANCEL_TOO_LATE", details: { deadline: "2027-01-18T05:00:00.000Z" } });
   });
 
+  it("ends a suspended dentist's rentals and requests on both sides, without counting them against anyone", async () => {
+    const { chairId } = await publishedChair();
+    const running = await service.request(renter, chairId, threeDays);
+    await service.accept(owner, running.rental.id);
+    const waiting = await service.request(second, chairId, { period: { unit: "DAY", startDate: "2027-01-20", endDate: "2027-01-20" } });
+    const visits: string[] = [];
+    service.onRentalCancelled(async (rental, context) => {
+      visits.push(`${rental.id}:${context.side}`);
+      return 2;
+    });
+    notify.sent = [];
+    now = new Date("2027-01-12T12:00:00.000Z"); // the 3-day rental has started: it is still ended (inside 48 hours too)
+
+    // The owner is suspended: the running rental is cancelled by the platform, the waiting request declined.
+    const effects = await service.endForDeactivatedAccount({ id: OWNER_ID, accountType: "DENTIST", status: "SUSPENDED" }, { actorId: "staff-1" }, {} as never);
+    expect(effects).toEqual({ rentalsCancelled: 1, rentalRequestsClosed: 1, appointmentsCancelled: 2 });
+    expect((await rentals.findById(running.rental.id))!.toSnapshot()).toMatchObject({ status: "CANCELLED", cancelledSide: null, cancelledById: "staff-1" });
+    expect((await rentals.findById(waiting.rental.id))!.toSnapshot()).toMatchObject({ status: "DECLINED", autoDeclined: false });
+    expect(visits).toEqual([`${running.rental.id}:PLATFORM`]);
+    expect(notify.sent.map((item) => [item.userId, item.type, item.data.by ?? null])).toEqual([
+      [RENTER_ID, "RENTAL_CANCELLED", "PLATFORM"],
+      [SECOND_ID, "RENTAL_DECLINED", null],
+    ]);
+    expect(toRentalResponse(await service.get(renter, running.rental.id), RENTER_ID, now).cancel.side).toBeNull();
+    expect((await service.standing(renter)).renter.cancellations).toBe(0);
+    expect(await service.endForDeactivatedAccount({ id: OWNER_ID, accountType: "DENTIST", status: "SUSPENDED" }, { actorId: "staff-1" }, {} as never)).toEqual({ rentalsCancelled: 0, rentalRequestsClosed: 0, appointmentsCancelled: 0 });
+  });
+
+  it("withdraws a suspended renter's waiting requests without telling the owner", async () => {
+    const { chairId } = await publishedChair();
+    const waiting = await service.request(renter, chairId, threeDays);
+    notify.sent = [];
+    expect(await service.endForDeactivatedAccount({ id: RENTER_ID, accountType: "DENTIST", status: "SUSPENDED" }, { actorId: "staff-1" }, {} as never)).toEqual({ rentalsCancelled: 0, rentalRequestsClosed: 1, appointmentsCancelled: 0 });
+    expect((await rentals.findById(waiting.rental.id))!.toSnapshot().status).toBe("WITHDRAWN");
+    expect(notify.sent).toEqual([]);
+  });
+
   it("blocks a renter for 14 days after the 3rd cancellation within 90 days", async () => {
     const { chairId } = await publishedChair();
     const dates = ["2027-02-01", "2027-02-02", "2027-02-03"];

@@ -1,39 +1,36 @@
 import "dotenv/config";
-import { appointmentsService } from "@/modules/appointments";
-import { notificationsService } from "@/modules/notifications";
-import { env } from "@/platform/config/env";
-import { mailer } from "@/platform/utils/mailer";
-import { logger } from "@/platform/utils/logger";
+import { JOB_NAMES, runJobs, type JobName } from "@/composition/jobs/jobs.service";
 import { disconnectDatabase } from "@/platform/database/db";
 
 /**
- * Everything that must run regularly, in order: appointment reminders, then the waiting notification emails.
- * Schedule this one command every 5 minutes on the server (Windows Task Scheduler or cron). Each part is safe to
- * repeat, and one failing does not stop the other.
+ * The same scheduled jobs as the /api/v1/jobs/* endpoints, from the command line (cron on a server, or by hand).
+ * Schedule every 5 minutes. Each job is safe to repeat; one failing does not stop the others.
  *
- *   npm run jobs:run
+ *   npm run jobs:run                                         (all, in order)
+ *   npm run jobs:run -- --job reminders                      (one: reminders, day-summaries, review-invites, erase-accounts, notification-emails)
+ *   npm run jobs:run -- --now 2027-01-12T07:05:00+02:00      (as if it were then, for testing; not in production)
  */
-async function main(): Promise<void> {
-  let failed = false;
-  try {
-    const reminded = await appointmentsService.sendReminders();
-    console.log(`Appointment reminders: ${reminded.length}`);
-  } catch (error) {
-    failed = true;
-    logger.error("jobs.reminders_failed", { error });
-  }
-  try {
-    if (env.NOTIFICATION_EMAILS === "true") {
-      const sent = await notificationsService.sendPendingEmails(mailer, { enabled: true, websiteUrl: env.WEBSITE_URL });
-      console.log(`Notification emails: ${sent}`);
-    } else {
-      console.log("Notification emails: off (NOTIFICATION_EMAILS=false)");
-    }
-  } catch (error) {
-    failed = true;
-    logger.error("jobs.emails_failed", { error });
-  }
-  if (failed) process.exitCode = 1;
+function option(name: string): string | undefined {
+  const index = process.argv.indexOf(`--${name}`);
+  return index > -1 ? process.argv[index + 1] : undefined;
 }
 
-main().finally(() => disconnectDatabase());
+async function main(): Promise<void> {
+  const nowText = option("now");
+  const now = nowText ? new Date(nowText) : undefined;
+  if (now && Number.isNaN(now.getTime())) throw new Error("--now must be a date and time, e.g. 2027-01-12T07:05:00+02:00");
+  if (now && process.env.NODE_ENV === "production") throw new Error("--now is for testing; it does not run in production.");
+  const job = option("job");
+  if (job && !JOB_NAMES.includes(job as JobName)) throw new Error(`--job must be one of: ${JOB_NAMES.join(", ")}`);
+
+  const results = await runJobs(job ? [job as JobName] : JOB_NAMES, { now });
+  for (const result of results) console.log(`${result.job}: ${result.ok ? (result.note ?? result.count) : result.note}`);
+  if (results.some((result) => !result.ok)) process.exitCode = 1;
+}
+
+main()
+  .catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  })
+  .finally(() => disconnectDatabase());

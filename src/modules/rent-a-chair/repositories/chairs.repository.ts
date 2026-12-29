@@ -217,7 +217,15 @@ function toPublished({ location, ...row }: PublicRow, viewerId: string): Publish
   };
 }
 
-const publishedWhere = () => ({ listing: { is: { state: "PUBLISHED" as const } }, location: { reviewState: "APPROVED" as const, active: true } });
+/** Chairs are shown only while their clinic has an owner who can still use the account (not suspended or closed). */
+const USABLE_OWNER = {
+  memberships: { some: { role: "OWNER" as const, status: "ACTIVE" as const, user: { status: { notIn: ["SUSPENDED" as const, "CLOSURE_PENDING" as const, "CLOSED" as const, "ANONYMIZED" as const] } } } },
+};
+
+const publishedWhere = () => ({
+  listing: { is: { state: "PUBLISHED" as const } },
+  location: { reviewState: "APPROVED" as const, active: true, organization: USABLE_OWNER },
+});
 
 export class PrismaChairsRepository implements ChairsRepository {
   async searchPublished({ facilities, excludeOwnerId, limit }: PublishedChairQuery, db: DbClient = prisma): Promise<PublishedChair[]> {
@@ -227,7 +235,7 @@ export class PrismaChairsRepository implements ChairsRepository {
         location: {
           reviewState: "APPROVED",
           active: true,
-          organization: { memberships: { none: { userId: excludeOwnerId, role: "OWNER", status: "ACTIVE" } } },
+          organization: { AND: [{ memberships: { none: { userId: excludeOwnerId, role: "OWNER", status: "ACTIVE" } } }, USABLE_OWNER] },
         },
       },
       orderBy: [{ listing: { publishedAt: "desc" } }, { id: "asc" }],

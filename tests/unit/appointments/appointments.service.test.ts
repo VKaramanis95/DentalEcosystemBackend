@@ -6,7 +6,7 @@ import type { AppointmentListQuery, AppointmentView, AppointmentsRepository } fr
 import { toAppointmentResponse } from "@/modules/appointments/dtos/appointments.dto";
 import type { DirectoryProfile } from "@/modules/directory";
 import { FakeAudit, FakeNotifier, fakeTransactionRunner } from "../../helpers/fakes";
-import { buildUser } from "../../helpers/users";
+import { buildStaff, buildUser } from "../../helpers/users";
 
 const NOW = new Date("2027-01-11T06:00:00.000Z"); // Monday 08:00 Athens
 const DENTIST_ID = "11111111-1111-4111-8111-111111111111";
@@ -39,7 +39,7 @@ class InMemoryAppointments implements AppointmentsRepository {
   locks: string[][] = [];
   async lockUsers(ids: string[]) { this.locks.push([...ids].sort()); }
   async create(props: NewAppointment) {
-    const row: AppointmentProps = { ...props, id: `a${this.rows.length + 1}`, status: "CONFIRMED", cancelledBy: null, cancelledById: null, cancelledAt: null, cancelReason: null, lateCancellation: false, closedAt: null, createdAt: NOW };
+    const row: AppointmentProps = { ...props, id: `a${this.rows.length + 1}`, status: "CONFIRMED", cancelledBy: null, cancelledById: null, cancelledAt: null, cancelReason: null, lateCancellation: false, closedAt: null, createdAt: NOW, rescheduleCount: 0, rescheduledAt: null };
     this.rows.push(row);
     return Appointment.fromProps(row);
   }
@@ -57,7 +57,7 @@ class InMemoryAppointments implements AppointmentsRepository {
     return {
       appointment: Appointment.fromProps(row),
       dentist: { id: row.dentistId, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL" },
-      patient: { id: row.patientId, name: "Νίκος Ασθενής" },
+      patient: { id: row.patientId, name: "Νίκος Ασθενής", phone: this.phones.get(row.patientId) ?? null },
       place: { locationId: row.locationId, kind: row.rentalId ? "RENTED" : "OWN", clinicName: "Smile", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι" },
       review: null,
     };
@@ -69,11 +69,14 @@ class InMemoryAppointments implements AppointmentsRepository {
   private confirmed(from: Date, until: Date) {
     return this.rows.filter((row) => row.status === "CONFIRMED" && row.startsAt < until && row.endsAt > from);
   }
-  async busy(dentistId: string, from: Date, until: Date) {
-    return this.confirmed(from, until).filter((row) => row.dentistId === dentistId).map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
+  async busy(dentistId: string, from: Date, until: Date, _db?: unknown, exceptId?: string) {
+    return this.confirmed(from, until).filter((row) => row.dentistId === dentistId && row.id !== exceptId).map((row) => ({ startsAt: row.startsAt.getTime(), endsAt: row.endsAt.getTime() }));
   }
-  async patientBusy(patientId: string, from: Date, until: Date) {
-    return this.confirmed(from, until).some((row) => row.patientId === patientId);
+  async patientBusy(patientId: string, from: Date, until: Date, _db?: unknown, exceptId?: string) {
+    return this.confirmed(from, until).some((row) => row.patientId === patientId && row.id !== exceptId);
+  }
+  async saveMove(appointment: Appointment) {
+    await this.save(appointment);
   }
   async countUpcomingForPatient(patientId: string, now: Date) {
     return this.rows.filter((row) => row.patientId === patientId && row.status === "CONFIRMED" && row.endsAt > now).length;
@@ -83,6 +86,52 @@ class InMemoryAppointments implements AppointmentsRepository {
   }
   async countAllAt(locationId: string) {
     return this.rows.filter((row) => row.locationId === locationId).length;
+  }
+  summaries = new Set<string>();
+  invites = new Set<string>();
+  async confirmedBetween(from: Date, until: Date) {
+    return this.rows
+      .filter((row) => row.status === "CONFIRMED" && row.startsAt >= from && row.startsAt < until)
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+      .map((row) => ({ id: row.id, dentistId: row.dentistId, startsAt: row.startsAt, timezone: row.timezone }));
+  }
+  async claimDaySummary(dentistId: string, date: string) {
+    if (this.summaries.has(`${dentistId}:${date}`)) return false;
+    this.summaries.add(`${dentistId}:${date}`);
+    return true;
+  }
+  async reviewInviteCandidates(from: Date, until: Date) {
+    return this.rows
+      .filter((row) => row.status === "COMPLETED" && row.endsAt > from && row.endsAt <= until && !this.invites.has(row.id))
+      .map((row) => ({ id: row.id, patientId: row.patientId, startsAt: row.startsAt, createdAt: row.createdAt, service: row.serviceCode ?? "", dentist: "Μαρία Παπαδοπούλου", clinic: "Smile", address: "Κηφισίας 10" }));
+  }
+  async claimReviewInvite(id: string) {
+    if (this.invites.has(id)) return false;
+    this.invites.add(id);
+    return true;
+  }
+  phones = new Map<string, string>();
+  async findPhone(userId: string) {
+    return this.phones.get(userId) ?? null;
+  }
+  async savePhone(userId: string, phone: string) {
+    this.phones.set(userId, phone);
+  }
+  async upcomingForUser(userId: string, now: Date) {
+    return this.rows.filter((row) => (row.patientId === userId || row.dentistId === userId) && row.status === "CONFIRMED" && row.startsAt > now).map((row) => Appointment.fromProps(row));
+  }
+  async history(userId: string, side: "patient" | "dentist", now: Date) {
+    const mine = this.rows.filter((row) => (side === "patient" ? row.patientId : row.dentistId) === userId);
+    const self = side === "patient" ? "PATIENT" : "DENTIST";
+    const cancelled = mine.filter((row) => row.status === "CANCELLED" && row.cancelledBy === self);
+    return {
+      upcoming: mine.filter((row) => row.status === "CONFIRMED" && row.endsAt > now).length,
+      completed: mine.filter((row) => row.status === "COMPLETED").length,
+      noShows: mine.filter((row) => row.status === "NO_SHOW").length,
+      cancelled: cancelled.length,
+      lateCancelled: cancelled.filter((row) => row.lateCancellation).length,
+      cancelledByOthers: mine.filter((row) => row.status === "CANCELLED").length - cancelled.length,
+    };
   }
   async upcomingForRental(rentalId: string, now: Date) {
     return this.rows.filter((row) => row.rentalId === rentalId && row.status === "CONFIRMED" && row.startsAt > now).map((row) => Appointment.fromProps(row));
@@ -144,6 +193,8 @@ describe("AppointmentsService", () => {
 
   beforeEach(() => {
     repo = new InMemoryAppointments();
+    repo.phones.set(PATIENT_ID, "+306900000001");
+    repo.phones.set(OTHER_PATIENT, "+306900000002");
     notifier = new FakeNotifier();
     audit = new FakeAudit();
     now = NOW;
@@ -307,6 +358,114 @@ describe("AppointmentsService", () => {
     expect((await at("2027-01-12T05:05:00Z")).map((item) => [item.kind, item.appointmentId])).toEqual([["HOURS", first.appointment.id]]);
     expect(notifier.sent.map((item) => item.data.when)).toEqual(["HOURS"]);
     expect(await at("2027-01-12T06:00:00Z")).toEqual([]);
+  });
+
+  it("lets staff see a person's visits and record, and cancel one with a reason told to both sides", async () => {
+    const support = buildStaff(["SUPPORT_ADMIN"]);
+    const first = await service.book(patient, booking);
+    await service.book(patient, { ...booking, time: "10:00" });
+    await service.cancel(patient, first.appointment.id, null);
+    notifier.sent = [];
+
+    await expect(service.listForStaff(buildStaff(["CATALOGUE_ADMIN"]), PATIENT_ID, "patient", "upcoming", { page: 1, limit: 20 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const page = await service.listForStaff(support, PATIENT_ID, "patient", "upcoming", { page: 1, limit: 20 });
+    expect(page.history).toEqual({ upcoming: 1, completed: 0, noShows: 0, cancelled: 1, lateCancelled: 0, cancelledByOthers: 0 });
+
+    const second = repo.rows.find((row) => row.status === "CONFIRMED")!;
+    await expect(service.cancelByStaff(buildStaff(["VERIFICATION_ADMIN"]), second.id, "Λάθος κράτηση")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(service.cancelByStaff(support, second.id, "  ")).rejects.toMatchObject({ code: "APPOINTMENT_REASON_REQUIRED" });
+    now = new Date("2027-01-12T07:50:00Z"); // 10 minutes before 10:00 local: staff are never "late"
+    const view = await service.cancelByStaff(support, second.id, "Διπλή κράτηση");
+    expect(view.appointment.toSnapshot()).toMatchObject({ status: "CANCELLED", cancelledBy: "STAFF", cancelledById: support.id, lateCancellation: false, cancelReason: "Διπλή κράτηση" });
+    expect(notifier.sent.map((item) => [item.userId, item.type, item.data.by])).toEqual([
+      [PATIENT_ID, "APPOINTMENT_CANCELLED", "STAFF"],
+      [DENTIST_ID, "APPOINTMENT_CANCELLED", "STAFF"],
+    ]);
+    expect((await service.listForStaff(support, PATIENT_ID, "patient", "past", { page: 1, limit: 20 })).history).toMatchObject({ cancelled: 1, cancelledByOthers: 1, upcoming: 0 });
+  });
+
+  it("cancels a suspended person's upcoming visits and tells only the other side", async () => {
+    const mine = await service.book(patient, booking);
+    await service.book(other, { ...booking, time: "10:00" });
+    notifier.sent = [];
+    // The patient's account is suspended: their visit goes, the other patient's stays.
+    expect(await service.cancelForDeactivatedAccount({ id: PATIENT_ID, accountType: "PATIENT", status: "SUSPENDED" }, { actorId: "staff-1" }, {} as never)).toEqual({ appointmentsCancelled: 1 });
+    expect(repo.rows.find((row) => row.id === mine.appointment.id)).toMatchObject({ status: "CANCELLED", cancelledBy: "STAFF", cancelReason: null });
+    expect(notifier.sent).toEqual([expect.objectContaining({ userId: DENTIST_ID, type: "APPOINTMENT_CANCELLED", data: expect.objectContaining({ cause: "ACCOUNT_INACTIVE", reason: null }) })]);
+    // Then the dentist's: the other patient is told.
+    notifier.sent = [];
+    expect(await service.cancelForDeactivatedAccount({ id: DENTIST_ID, accountType: "DENTIST", status: "SUSPENDED" }, { actorId: "staff-1" }, {} as never)).toEqual({ appointmentsCancelled: 1 });
+    expect(notifier.sent.map((item) => item.userId)).toEqual([OTHER_PATIENT]);
+  });
+
+  it("asks a new patient's mobile at booking, saves it, and shows it only to the visit's dentist for a while", async () => {
+    repo.phones.delete(PATIENT_ID);
+    await expect(service.book(patient, booking)).rejects.toMatchObject({ code: "PHONE_REQUIRED" });
+    await expect(service.book(patient, { ...booking, phone: "210 123 4567" })).rejects.toMatchObject({ code: "PHONE_INVALID" });
+    const view = await service.book(patient, { ...booking, phone: "691 234 5678" });
+    expect(await service.myPhone(patient)).toBe("+306912345678");
+    expect(toAppointmentResponse(view, DENTIST_ID, now).patient.phone).toBe("+306912345678");
+    expect(toAppointmentResponse(view, PATIENT_ID, now).patient.phone).toBeNull();
+    // Next booking: no phone needed; the patient can change it.
+    await service.book(patient, { ...booking, time: "10:00" });
+    expect(await service.setMyPhone(patient, "0044 7700 900123")).toBe("+447700900123");
+    await expect(service.setMyPhone(dentist, "6912345678")).rejects.toMatchObject({ code: "APPOINTMENT_PATIENTS_ONLY" });
+    // 7 days after the start the dentist no longer sees it; never on a cancelled visit.
+    const fresh = (await repo.findView(view.appointment.id))!;
+    expect(toAppointmentResponse(fresh, DENTIST_ID, new Date("2027-01-19T07:00:00Z")).patient.phone).toBe("+447700900123");
+    expect(toAppointmentResponse(fresh, DENTIST_ID, new Date("2027-01-19T07:01:00Z")).patient.phone).toBeNull();
+    await service.cancel(patient, view.appointment.id, null);
+    expect(toAppointmentResponse((await repo.findView(view.appointment.id))!, DENTIST_ID, now).patient.phone).toBeNull();
+  });
+
+  it("lets the patient move a visit to another free time, overlapping its own old time, at most twice; the dentist is told", async () => {
+    const view = await service.book(patient, booking); // Tue 12 Jan 09:00–09:30 local
+    const id = view.appointment.id;
+    notifier.sent = [];
+    // The free times leave out the visit's own start but count its time as free (09:15 overlaps the old 09:00–09:30).
+    const times = await service.rescheduleTimes(patient, id, { from: "2027-01-12", days: 1 });
+    expect(times.days[0]!.times).toEqual(["09:15", "09:30", "09:45", "10:00", "10:15", "10:30"]);
+    await expect(service.rescheduleTimes(other, id, { days: 1 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.reschedule(patient, id, { date: "2027-01-12", time: "09:00" })).rejects.toMatchObject({ code: "APPOINTMENT_RESCHEDULE", details: { reason: "SAME_TIME" } });
+    await expect(service.reschedule(patient, id, { date: "2027-01-12", time: "11:00" })).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+
+    const moved = await service.reschedule(patient, id, { date: "2027-01-12", time: "09:15" });
+    expect(moved.appointment.toSnapshot()).toMatchObject({ startsAt: new Date("2027-01-12T07:15:00Z"), endsAt: new Date("2027-01-12T07:45:00Z"), rescheduleCount: 1 });
+    expect(notifier.sent).toEqual([
+      expect.objectContaining({ userId: DENTIST_ID, type: "APPOINTMENT_RESCHEDULED", data: expect.objectContaining({ previousStartsAt: "2027-01-12T07:00:00.000Z", startsAt: "2027-01-12T07:15:00.000Z" }) }),
+    ]);
+    expect(toAppointmentResponse(moved, PATIENT_ID, now).reschedule).toEqual({ canReschedule: true, count: 1, max: 2, at: NOW.toISOString() });
+    expect(toAppointmentResponse(moved, DENTIST_ID, now).reschedule.canReschedule).toBe(false);
+    // Another patient's visit blocks that time; a second move is the last.
+    await service.book(other, { ...booking, time: "10:00" });
+    await expect(service.reschedule(patient, id, { date: "2027-01-12", time: "10:00" })).rejects.toMatchObject({ code: "SLOT_NOT_AVAILABLE" });
+    await service.reschedule(patient, id, { date: "2027-01-12", time: "10:30" });
+    await expect(service.rescheduleTimes(patient, id, { days: 1 })).rejects.toMatchObject({ code: "APPOINTMENT_RESCHEDULE", details: { reason: "LIMIT" } });
+  });
+
+  it("sends each dentist one morning summary from 07:00 Greek time on days with visits", async () => {
+    await service.book(patient, booking); // Tue 12 Jan 09:00 local
+    await service.book(other, { ...booking, time: "10:30" });
+    notifier.sent = [];
+    expect(await service.sendDaySummaries({ now: new Date("2027-01-12T04:59:00Z") })).toEqual([]); // 06:59 local
+    expect(await service.sendDaySummaries({ now: new Date("2027-01-12T05:00:00Z") })).toEqual([{ dentistId: DENTIST_ID, count: 2 }]);
+    expect(await service.sendDaySummaries({ now: new Date("2027-01-12T09:00:00Z") })).toEqual([]);
+    expect(notifier.sent).toEqual([
+      expect.objectContaining({ userId: DENTIST_ID, type: "DENTIST_DAY_SUMMARY", data: { date: "2027-01-12", count: 2, first: "09:00", times: "09:00, 10:30" } }),
+    ]);
+    expect(await service.sendDaySummaries({ now: new Date("2027-01-13T06:00:00Z") })).toEqual([]); // nothing on Wednesday
+  });
+
+  it("invites the patient to review from 10:00 the day after a completed visit, once", async () => {
+    const view = await service.book(patient, booking);
+    now = new Date("2027-01-12T08:00:00Z");
+    await service.complete(dentist, view.appointment.id);
+    notifier.sent = [];
+    expect(await service.sendReviewInvites({ now: new Date("2027-01-12T20:00:00Z") })).toEqual([]); // same day
+    expect(await service.sendReviewInvites({ now: new Date("2027-01-13T07:59:00Z") })).toEqual([]); // 09:59 next day
+    expect(await service.sendReviewInvites({ now: new Date("2027-01-13T08:00:00Z") })).toEqual([view.appointment.id]);
+    expect(await service.sendReviewInvites({ now: new Date("2027-01-13T09:00:00Z") })).toEqual([]);
+    expect(notifier.sent).toEqual([expect.objectContaining({ userId: PATIENT_ID, type: "REVIEW_INVITE", link: "/dashboard/client/reviews" })]);
   });
 
   it("cancels the renter's visits with a cancelled rental, tells the patients, and reports address use", async () => {

@@ -51,17 +51,17 @@ import {
   RentalStandingResponse,
 } from "@/modules/rent-a-chair";
 import { NotificationResponse, UnreadCountResponse, NOTIFICATION_TYPE_NAMES } from "@/modules/notifications";
-import { AppointmentResponse, AvailabilityResponse, BookAppointmentRequest, CancelAppointmentRequest, NextTimesResponse, TimeOffRequest, TimeOffResponse, CreateReviewRequest, ReplyReviewRequest, ModerateReviewRequest, HideReviewRequest, ReviewResponse, PublicReviewResponse, RatingSummaryResponse } from "@/modules/appointments";
+import { AppointmentResponse, AvailabilityResponse, BookAppointmentRequest, CancelAppointmentRequest, NextTimesResponse, TimeOffRequest, TimeOffResponse, CreateReviewRequest, ReplyReviewRequest, ModerateReviewRequest, HideReviewRequest, ReviewResponse, PublicReviewResponse, RatingSummaryResponse, StaffCancelRequest, StaffAppointmentResponse, AppointmentHistoryResponse, PhoneRequest, PhoneResponse, RescheduleRequest } from "@/modules/appointments";
 import { AreasResponse, DentistCardResponse, MapPinResponse, PublicDentistResponse } from "@/modules/directory";
 import { LocateAddressRequest, MapPointResponse, SetPinRequest } from "@/modules/practices";
 import { MyUsernameResponse, UsernameRequest, UsernameResponse } from "@/modules/identity";
-import { MeResponse } from "@/modules/identity";
+import { CloseMyAccountRequest, MeResponse, UpdateMyNameRequest } from "@/modules/identity";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/pagination";
 import { CHAIR_LISTING_STATES, CHAIR_RATE_UNITS } from "@/modules/rent-a-chair";
 import { USERNAME_PROBLEMS, USERNAME_STATES } from "@/modules/identity";
 import { LICENCE_STATUSES } from "@/modules/verification";
 import { PREMISES_REVIEW_STATES } from "@/modules/practices";
-import { ACCOUNT_TYPES, PLATFORM_ROLES } from "@/modules/identity";
+import { ACCOUNT_TYPES, PLATFORM_ROLES, USER_STATUSES } from "@/modules/identity";
 
 /**
  * The OpenAPI document shown at /api/docs (Swagger).
@@ -156,6 +156,114 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "API is running", content: json(dataOf({ type: "object", properties: { status: { type: "string", example: "ok" } } })) } },
     },
   },
+  "/api/v1/jobs/run": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "All scheduled jobs",
+      description: "Runs every job below, in order: reminders, day-summaries, review-invites, erase-accounts, notification-emails. Call it every 5 minutes. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "All scheduled jobs",
+      description: "Runs every job below, in order: reminders, day-summaries, review-invites, erase-accounts, notification-emails. Call it every 5 minutes. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
+  "/api/v1/jobs/reminders": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "Appointment reminders",
+      description: "Patients' reminders 24 hours and 2 hours before a confirmed visit (each once). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "Appointment reminders",
+      description: "Patients' reminders 24 hours and 2 hours before a confirmed visit (each once). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
+  "/api/v1/jobs/day-summaries": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "Dentists' morning summaries",
+      description: "From 07:00 Greek time, one summary of the day's visits per dentist (once a day). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "Dentists' morning summaries",
+      description: "From 07:00 Greek time, one summary of the day's visits per dentist (once a day). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
+  "/api/v1/jobs/review-invites": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "Review invitations",
+      description: "From 10:00 the day after a completed visit without a review (visits of the last 7 days, once each). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "Review invitations",
+      description: "From 10:00 the day after a completed visit without a review (visits of the last 7 days, once each). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
+  "/api/v1/jobs/erase-accounts": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "Erase closed accounts",
+      description: "Personal data of accounts closed at least 30 days ago. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "Erase closed accounts",
+      description: "Personal data of accounts closed at least 30 days ago. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
+  "/api/v1/jobs/notification-emails": {
+    get: {
+      tags: ["Scheduled jobs"],
+      summary: "Notification emails",
+      description: "Sends the waiting notification emails when NOTIFICATION_EMAILS=true (otherwise `count` is null). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+    post: {
+      tags: ["Scheduled jobs"],
+      summary: "Notification emails",
+      description: "Sends the waiting notification emails when NOTIFICATION_EMAILS=true (otherwise `count` is null). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+      security: [{ cronSecret: [] }],
+      parameters: [{ name: "now", in: "query", required: false, schema: { type: "string", format: "date-time" } }],
+      responses: { "200": { description: "Results", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/JobResult" } })) }, ...errors(400, 401, 503) },
+    },
+  },
   "/api/v1/users/me": {
     get: {
       tags: ["My account"],
@@ -166,13 +274,45 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The signed-in user", content: json(dataOf({ $ref: "#/components/schemas/Me" })) }, ...errors(401) },
     },
   },
+  "/api/v1/users/me/export": {
+    get: {
+      tags: ["My account"],
+      summary: "Download my data",
+      description: "Everything kept about the signed-in user (account, profile, licences, phone, appointments, reviews, rentals, practices, notifications, activity) as one JSON file (`Content-Disposition: attachment`). Other people appear only as far as the user's own records need them, without their contact details.",
+      security: signedIn,
+      responses: { "200": { description: "The JSON file", content: { "application/json": { schema: { type: "object" } } } }, ...errors(401) },
+    },
+  },
+  "/api/v1/users/me/closure": {
+    post: {
+      tags: ["My account"],
+      summary: "Close my account",
+      description: "With the password: the account goes to CLOSURE_PENDING at once (every session ends, sign-in stops), upcoming appointments and chair rentals are cancelled (the other side is told; `meta` says how many), and the personal data is erased after 30 days (`data.erasureAfter`). Support can reopen it before then. 400 `WRONG_PASSWORD`; 403 for staff accounts; 422 when it is already closing.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/CloseMyAccountRequest" }) },
+      responses: { "200": { description: "`{ erasureAfter }`", content: json(dataOf({ type: "object", properties: { erasureAfter: { type: "string", format: "date-time" } } })) }, ...errors(400, 401, 403, 422) },
+    },
+  },
+  "/api/v1/users/me/name": {
+    patch: {
+      tags: ["My account"],
+      summary: "Change my name (patient)",
+      description: "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateMyNameRequest" }) },
+      responses: { "200": { description: "The signed-in user", content: json(dataOf({ $ref: "#/components/schemas/Me" })) }, ...errors(400, 401, 403) },
+    },
+  },
   "/api/v1/users": {
     get: {
       tags: ["Admin – users"],
       summary: "List users",
-      description: staff("users.read"),
+      description: `${staff("users.read")} Newest first. \`q\`: part of the name or email (2+ characters, any case).`,
       security: signedIn,
       parameters: [
+        { name: "q", in: "query", schema: { type: "string", minLength: 2, maxLength: 100 } },
+        { name: "accountType", in: "query", schema: { type: "string", enum: [...ACCOUNT_TYPES] } },
+        { name: "status", in: "query", schema: { type: "string", enum: [...USER_STATUSES] } },
         { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } },
         { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
       ],
@@ -222,7 +362,11 @@ export const V1_PATHS: Record<string, JsonObject> = {
       description:
         `${staff("users.manage")} Allowed changes: PENDING → ACTIVE/SUSPENDED/CLOSURE_PENDING; ACTIVE → RESTRICTED/SUSPENDED/CLOSURE_PENDING; ` +
         "RESTRICTED → ACTIVE/SUSPENDED/CLOSURE_PENDING; SUSPENDED → ACTIVE/RESTRICTED/CLOSURE_PENDING; CLOSURE_PENDING → ACTIVE/CLOSED. " +
-        "Suspending or closing ends all the user's sessions. Staff cannot change their own status.",
+        "Suspending or closing ends all the user's sessions and cancels their upcoming appointments (as patient or dentist; " +
+        "the other side is told), ends their chair rentals not ended yet (as renter or owner; never counted as anyone's cancellation) " +
+        "and closes their waiting rental requests; `meta.appointmentsCancelled`, `meta.rentalsCancelled`, `meta.rentalRequestsClosed` say how many. " +
+        "Their chairs disappear from Find a chair. Reactivating does not bring any of this back. " +
+        "Staff cannot change their own status.",
       security: signedIn,
       parameters: [userIdParam],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateStatusRequest" }) },
@@ -873,10 +1017,27 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Appointments"],
       summary: "Book an appointment",
-      description: "Patient accounts. Instant booking: confirmed at once, both sides are told. The time must be one of the free starts (local date and time at the address). Service, duration and price are frozen. Up to 5 upcoming visits per patient, none overlapping. 403 `APPOINTMENT_PATIENTS_ONLY`; 404 `BOOKING_NOT_FOUND`; 409 `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_LIMIT`; 400 `APPOINTMENT_CONTACT_DETAILS`.",
+      description: "Patient accounts. Instant booking: confirmed at once, both sides are told. The time must be one of the free starts (local date and time at the address). Service, duration and price are frozen. Up to 5 upcoming visits per patient, none overlapping. 403 `APPOINTMENT_PATIENTS_ONLY`; 404 `BOOKING_NOT_FOUND`; 409 `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_LIMIT`; 400 `APPOINTMENT_CONTACT_DETAILS`. The patient's mobile `phone` is required while none is saved (400 `PHONE_REQUIRED`, `PHONE_INVALID`) and is saved for the next bookings.",
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/BookAppointmentRequest" }) },
       responses: { "201": { description: "The appointment (CONFIRMED)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401, 403, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/phone": {
+    get: {
+      tags: ["Appointments"],
+      summary: "My mobile phone for appointments (patient)",
+      description: "`phone` is null until given (at the first booking). Only the dentist of an upcoming or recent visit sees it (until 7 days after the start, not on cancelled visits), and staff. 403 `APPOINTMENT_PATIENTS_ONLY`.",
+      security: signedIn,
+      responses: { "200": { description: "The phone", content: json(dataOf({ $ref: "#/components/schemas/Phone" })) }, ...errors(401, 403) },
+    },
+    put: {
+      tags: ["Appointments"],
+      summary: "Change my mobile phone (patient)",
+      description: "Greek mobiles 69… (with or without +30), or + and the country code; stored as + and digits. 400 `PHONE_INVALID`.",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/PhoneRequest" }) },
+      responses: { "200": { description: "The saved phone", content: json(dataOf({ $ref: "#/components/schemas/Phone" })) }, ...errors(400, 401, 403) },
     },
   },
   "/api/v1/appointments/mine": {
@@ -905,6 +1066,37 @@ export const V1_PATHS: Record<string, JsonObject> = {
         { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
       ],
       responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/appointments/staff": {
+    get: {
+      tags: ["Admin – appointments"],
+      summary: "A person's appointments (staff)",
+      description:
+        `${staff("users.read")} The visits of one user as patient (\`side=patient\`) or as dentist (\`side=dentist\`), upcoming or past. ` +
+        "`meta.history`: upcoming, completed, no-shows, cancelled by them (and how many late), cancelled by the other side or staff.",
+      security: signedIn,
+      parameters: [
+        { name: "userId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+        { name: "side", in: "query", required: false, schema: { type: "string", enum: ["patient", "dentist"], default: "patient" } },
+        { name: "scope", in: "query", required: false, schema: { type: "string", enum: ["upcoming", "past"], default: "upcoming" } },
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "One page; meta.history (AppointmentHistory)", content: json(pageOf({ $ref: "#/components/schemas/StaffAppointment" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/appointments/{id}/staff-cancel": {
+    post: {
+      tags: ["Admin – appointments"],
+      summary: "Cancel an appointment (staff)",
+      description:
+        `${staff("support.manage")} Until the start, with a reason (5+ characters) that both the patient and the dentist are told. ` +
+        "It never counts as a late cancellation for either of them. 409 `APPOINTMENT_STATE`.",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/StaffCancelRequest" }) },
+      responses: { "200": { description: "The appointment (CANCELLED)", content: json(dataOf({ $ref: "#/components/schemas/StaffAppointment" })) }, ...errors(400, 401, 403, 404, 409) },
     },
   },
   "/api/v1/appointments/time-off": {
@@ -955,6 +1147,31 @@ export const V1_PATHS: Record<string, JsonObject> = {
       responses: { "200": { description: "The appointment (CANCELLED)", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401, 404, 409) },
     },
   },
+  "/api/v1/appointments/{id}/reschedule-times": {
+    get: {
+      tags: ["Appointments"],
+      summary: "Free times to move my appointment to (patient)",
+      description: "Same dentist, address and service length; the visit's own time is not counted as taken and not listed. Same shape as the public availability. 409 `APPOINTMENT_RESCHEDULE` (`details.reason` STATUS, LATE, LIMIT) when it cannot be moved; 404 `BOOKING_NOT_FOUND` when the dentist or address is no longer listed.",
+      security: signedIn,
+      parameters: [
+        idParam("Appointment id (UUID)"),
+        { name: "from", in: "query", required: false, schema: { type: "string", format: "date" } },
+        { name: "days", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 14, default: 7 } },
+      ],
+      responses: { "200": { description: "Free times", content: json(dataOf({ $ref: "#/components/schemas/Availability" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/appointments/{id}/reschedule": {
+    post: {
+      tags: ["Appointments"],
+      summary: "Move my appointment to another time (patient)",
+      description: "One of the free times from `reschedule-times`, until 30 minutes before the visit and at most twice per visit; the booking rules apply (2 hours' notice, 8 weeks ahead). The dentist is told (APPOINTMENT_RESCHEDULED) and the reminders are sent again for the new time. 409 `APPOINTMENT_RESCHEDULE` (`details.reason` STATUS, LATE, LIMIT, SAME_TIME), `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`.",
+      security: signedIn,
+      parameters: [idParam("Appointment id (UUID)")],
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/RescheduleRequest" }) },
+      responses: { "200": { description: "The appointment at its new time", content: json(dataOf({ $ref: "#/components/schemas/Appointment" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
   "/api/v1/appointments/{id}/complete": {
     post: {
       tags: ["Appointments"],
@@ -984,6 +1201,54 @@ export const V1_PATHS: Record<string, JsonObject> = {
       parameters: [idParam("Appointment id (UUID)")],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/CreateReviewRequest" }) },
       responses: { "201": { description: "The review", content: json(dataOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401, 404, 409) },
+    },
+  },
+  "/api/v1/reviews/mine": {
+    get: {
+      tags: ["Reviews"],
+      summary: "My reviews (patient)",
+      description: "Every review the patient wrote, newest first, with the states of the comment and of the dentist's reply (and why a text was not approved).",
+      security: signedIn,
+      parameters: [
+        { name: "page", in: "query", required: false, schema: { type: "integer", minimum: 1, default: 1 } },
+        { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+      ],
+      responses: { "200": { description: "One page", content: json(pageOf({ $ref: "#/components/schemas/Review" })) }, ...errors(400, 401) },
+    },
+  },
+  "/api/v1/favorites": {
+    get: {
+      tags: ["Favourites"],
+      summary: "My saved dentists (patient)",
+      description: "The saved dentists still listed in Find a dentist, newest first, as search cards. 403 `APPOINTMENT_PATIENTS_ONLY`.",
+      security: signedIn,
+      responses: { "200": { description: "Cards", content: json(dataOf({ type: "array", items: { $ref: "#/components/schemas/DentistCard" } })) }, ...errors(401, 403) },
+    },
+  },
+  "/api/v1/favorites/ids": {
+    get: {
+      tags: ["Favourites"],
+      summary: "Ids of my saved dentists (patient)",
+      description: "For the hearts on cards and profiles.",
+      security: signedIn,
+      responses: { "200": { description: "`{ ids }`", content: json(dataOf({ $ref: "#/components/schemas/FavoriteIds" })) }, ...errors(401, 403) },
+    },
+  },
+  "/api/v1/favorites/{id}": {
+    put: {
+      tags: ["Favourites"],
+      summary: "Save a dentist (patient)",
+      description: "A listed dentist (404 `BOOKING_NOT_FOUND` otherwise); saving twice changes nothing; up to 50 (409 `FAVORITES_LIMIT`). Returns the saved ids.",
+      security: signedIn,
+      parameters: [idParam("Dentist id (UUID)")],
+      responses: { "200": { description: "`{ ids }`", content: json(dataOf({ $ref: "#/components/schemas/FavoriteIds" })) }, ...errors(401, 403, 404, 409) },
+    },
+    delete: {
+      tags: ["Favourites"],
+      summary: "Remove a saved dentist (patient)",
+      security: signedIn,
+      parameters: [idParam("Dentist id (UUID)")],
+      responses: { "200": { description: "`{ ids }`", content: json(dataOf({ $ref: "#/components/schemas/FavoriteIds" })) }, ...errors(401, 403) },
     },
   },
   "/api/v1/reviews/received": {
@@ -1274,6 +1539,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Password", description: "Reset and change password" },
       { name: "My account", description: "The signed-in user" },
       { name: "Admin – users", description: "Staff manage user accounts" },
+      { name: "Admin – appointments", description: "Staff see and cancel patients' appointments" },
       { name: "Admin – staff roles", description: "Super admin manages staff roles" },
       { name: "Admin – licences", description: "Verification admins review professional licences" },
       { name: "Practices", description: "Clinics, their addresses and where dentists practise (verified dentists)" },
@@ -1283,6 +1549,8 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       { name: "Find a chair", description: "Verified dentists search published chairs of other clinics" },
       { name: "Chair rentals", description: "Verified dentists ask to rent a chair by the hour, day or month; clinic owners accept or decline" },
       { name: "Find a dentist", description: "Public search and profiles of verified dentists (no sign-in)" },
+      { name: "Scheduled jobs", description: "Called by a scheduler every 5 minutes with CRON_SECRET; the same as `npm run jobs:run`" },
+      { name: "Favourites", description: "Patients save dentists to book again quickly" },
       { name: "Reviews", description: "Patients review completed visits; dentists reply; staff approve texts and hide reviews" },
       { name: "Appointments", description: "Patients book listed dentists instantly; either side cancels; the dentist marks completed or no-show" },
       { name: "System", description: "Health" },
@@ -1292,11 +1560,22 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
       securitySchemes: {
         bearerAuth: { type: "http", scheme: "bearer", description: "The `token` from the sign-in response (or the `set-auth-token` header)." },
         sessionCookie: { type: "apiKey", in: "cookie", name: "better-auth.session_token", description: "Set automatically when you sign in on this page." },
+        cronSecret: { type: "http", scheme: "bearer", description: "CRON_SECRET from the server's .env (scheduled-job endpoints only)." },
       },
       schemas: {
         ...authDocs.schemas,
         Error: ErrorResponse,
         Me: schema(MeResponse),
+        JobResult: {
+          type: "object",
+          required: ["job", "ok", "count"],
+          properties: {
+            job: { type: "string", enum: ["reminders", "day-summaries", "review-invites", "erase-accounts", "notification-emails"] },
+            ok: { type: "boolean" },
+            count: { type: ["integer", "null"], description: "Items handled; null when the job is off or failed." },
+            note: { type: "string" },
+          },
+        },
         AdminUser: schema(AdminUserResponse),
         UpdateStatusRequest: schema(UpdateStatusRequest),
         UpdateVerificationRequest: schema(UpdateVerificationRequest),
@@ -1325,6 +1604,9 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         LocateAddressRequest: schema(LocateAddressRequest),
         MapPoint: schema(MapPointResponse),
         DentistCard: schema(DentistCardResponse),
+        FavoriteIds: { type: "object", required: ["ids"], properties: { ids: { type: "array", items: { type: "string", format: "uuid" } } } },
+        UpdateMyNameRequest: schema(UpdateMyNameRequest, "input"),
+        CloseMyAccountRequest: schema(CloseMyAccountRequest, "input"),
         MapPin: schema(MapPinResponse),
         PublicDentist: schema(PublicDentistResponse),
         DentistAreas: schema(AreasResponse),
@@ -1353,6 +1635,12 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         BookAppointmentRequest: schema(BookAppointmentRequest, "input"),
         CancelAppointmentRequest: schema(CancelAppointmentRequest, "input"),
         Appointment: schema(AppointmentResponse),
+        StaffAppointment: schema(StaffAppointmentResponse),
+        StaffCancelRequest: schema(StaffCancelRequest, "input"),
+        AppointmentHistory: schema(AppointmentHistoryResponse),
+        PhoneRequest: schema(PhoneRequest, "input"),
+        Phone: schema(PhoneResponse),
+        RescheduleRequest: schema(RescheduleRequest, "input"),
         Username: schema(UsernameResponse),
         MyUsername: schema(MyUsernameResponse),
         UsernameRequest: schema(UsernameRequest, "input"),

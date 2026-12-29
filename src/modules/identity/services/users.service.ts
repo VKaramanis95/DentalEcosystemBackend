@@ -3,6 +3,7 @@ import type { RequestMeta } from "@/platform/utils/request-meta";
 import { AUDIT_ACTIONS, type AuditRecorder } from "@/platform/audit/audit.types";
 import { AccountTypeInput, SignUpNamesInput } from "../dtos/users.dto";
 import { InvalidAccountTypeError, InvalidNameError, UserNotFoundError } from "../errors/users.errors";
+import { ForbiddenError } from "@/platform/errors/app.errors";
 import { User, type AccountType, type VerificationStatus, type NewUserState } from "../models/user.model";
 import type { UsersRepository } from "../repositories/users.repository";
 
@@ -168,6 +169,22 @@ export class UsersService {
   }
 
   /** The signed-in user's own account. */
+  /**
+   * A patient corrects their first and last name. Dentists and other professionals cannot: their name is checked
+   * against their licence (support changes it).
+   */
+  async renameMe(userId: string, firstName: string, lastName: string, meta: Partial<RequestMeta> = {}): Promise<User> {
+    return this.deps.runInTransaction(async (tx) => {
+      const user = await this.requireUser(userId, tx);
+      if (user.accountType !== "PATIENT") throw new ForbiddenError("Only patients change their name here; professionals ask support.");
+      const before = user.name;
+      user.rename(firstName, lastName);
+      await this.deps.users.save(user, tx);
+      await this.deps.audit.record({ action: AUDIT_ACTIONS.userRenamed, entityType: "user", entityId: user.id, actorUserId: user.id, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata: { before, after: user.name } }, tx);
+      return user;
+    });
+  }
+
   async getMe(userId: string): Promise<User> {
     return this.requireUser(userId);
   }

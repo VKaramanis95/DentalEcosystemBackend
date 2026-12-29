@@ -334,6 +334,15 @@ export class ChairRental {
     Object.assign(this.props, { status: "CANCELLED", cancelledAt: now, cancelledById: userId, cancelledSide: side, cancelReason: clean });
   }
 
+  /**
+   * The platform ends an accepted rental that has not ended yet, at any time (e.g. one side's account was suspended):
+   * no side is recorded, so it never counts towards anyone's cancellation limit.
+   */
+  cancelByPlatform(actorId: string, now: Date): void {
+    if (this.props.status !== "ACCEPTED" || this.props.endsAt.getTime() <= now.getTime()) throw new RentalStateError(this.statusAt(now), "cancelled");
+    Object.assign(this.props, { status: "CANCELLED", cancelledAt: now, cancelledById: actorId, cancelledSide: null, cancelReason: null });
+  }
+
   /** The renter takes back a request that is still waiting. */
   withdraw(now: Date): void {
     this.assertPending(now, "withdrawn");

@@ -25,8 +25,11 @@ The bell for dentists and staff, with an email outbox ready for later.
 | RENTAL_BLOCKED | the person cancelling | the 3rd cancellation in 90 days |
 | APPOINTMENT_BOOKED | the dentist | a patient booked (`data.patient`, `data.startsAt`, `data.service`, `data.clinic`) |
 | APPOINTMENT_CONFIRMED | the patient | the booking (`data.dentist`, `data.address`) |
-| APPOINTMENT_CANCELLED | the other side (both when the platform cancels) | `data.by` PATIENT, DENTIST or SYSTEM; `data.cause` RENTAL_CANCELLED when a rental was cancelled |
+| APPOINTMENT_CANCELLED | the other side (both when the platform cancels) | `data.by` PATIENT, DENTIST, SYSTEM or STAFF; `data.cause` RENTAL_CANCELLED (a rental was cancelled), TIME_OFF, or ACCOUNT_INACTIVE (the other person's account was suspended or closed: only the remaining side is told, no reason given) |
 | APPOINTMENT_NO_SHOW | the patient | the dentist marked a no-show |
+| APPOINTMENT_RESCHEDULED | the dentist | the patient moved the visit (`data.startsAt` new, `data.previousStartsAt` old) |
+| DENTIST_DAY_SUMMARY | the dentist | from 07:00 on a day with confirmed visits (`date`, `count`, `first`, `times`) |
+| REVIEW_INVITE | the patient | from 10:00 the day after a completed visit without a review |
 | APPOINTMENT_REMINDER | the patient | 24 hours and 2 hours before a confirmed visit (`npm run appointments:send-reminders`) |
 | REVIEW_RECEIVED | the dentist | a patient reviewed a visit (`data.rating`, `data.service`) |
 | REVIEW_REJECTED | the author | staff did not approve a comment or reply (`data.part`, `data.reason`) |

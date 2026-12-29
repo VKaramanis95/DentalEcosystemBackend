@@ -58,6 +58,15 @@ describe("AdminUsersService", () => {
       await expect(service.list(buildUser(), { page: 1, limit: 20 })).rejects.toBeInstanceOf(ForbiddenError);
     });
 
+    it("finds users by part of the name or email, account type and status", async () => {
+      users.add(patient());
+      const support = buildStaff(["SUPPORT_ADMIN"]);
+      const email = patient().email;
+      expect((await service.list(support, { page: 1, limit: 20 }, { q: email.slice(0, 4).toUpperCase() })).items.map((user) => user.id)).toContain(patient().id);
+      expect((await service.list(support, { page: 1, limit: 20 }, { q: "zzzz-nobody" })).items).toEqual([]);
+      expect((await service.list(support, { page: 1, limit: 20 }, { status: "SUSPENDED" })).items).toEqual([]);
+    });
+
     it("refuses CATALOGUE_ADMIN (no users.read)", async () => {
       users.add(patient());
       await expect(service.get(buildStaff(["CATALOGUE_ADMIN"]), patient().id)).rejects.toBeInstanceOf(ForbiddenError);
@@ -85,6 +94,22 @@ describe("AdminUsersService", () => {
           metadata: { statusBefore: "ACTIVE", statusAfter: "SUSPENDED", revokedSessions: 2 },
         }),
       ]);
+    });
+
+    it("lets other modules react when the account can no longer be used, not when it is only restricted", async () => {
+      users.add(patient());
+      const seen: string[] = [];
+      service.onAccountDeactivated(async (user) => {
+        seen.push(`${user.id}:${user.status}`);
+        return { appointmentsCancelled: 3 };
+      });
+      const admin = buildStaff(["ADMIN"]);
+      await service.changeStatus(admin, patient().id, "RESTRICTED");
+      expect(seen).toEqual([]);
+      const { effects } = await service.changeStatusWithEffects(admin, patient().id, "SUSPENDED");
+      expect(seen).toEqual([`${patient().id}:SUSPENDED`]);
+      expect(effects).toEqual({ appointmentsCancelled: 3 });
+      expect(audit.entries.at(-1)!.metadata).toMatchObject({ statusAfter: "SUSPENDED", appointmentsCancelled: 3 });
     });
 
     it("keeps sessions when the user can still sign in (RESTRICTED)", async () => {

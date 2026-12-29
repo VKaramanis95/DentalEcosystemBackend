@@ -249,6 +249,11 @@ export class User {
   }
 
   /** Licence review result. Applies only to dentists and dental technicians. */
+  /** The person corrects their name; `name` is rebuilt as "First Last" (Better Auth reads it). */
+  rename(firstName: string, lastName: string): void {
+    Object.assign(this.props, { firstName, lastName, name: User.fullName(firstName, lastName) });
+  }
+
   setVerificationStatus(status: VerificationStatus): void {
     if (!this.requiresLicenceVerification()) {
       throw new CannotChangeVerificationError();

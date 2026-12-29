@@ -6,13 +6,30 @@ import {
   StaffRoleNotFoundError,
   UserNotFoundError,
 } from "../errors/users.errors";
-import type { PlatformRole, User, UserStatus, VerificationStatus } from "../models/user.model";
+import type { AccountType, PlatformRole, User, UserStatus, VerificationStatus } from "../models/user.model";
 import { assertCanChangeStatus, assertCanRevokeRole, assertHasPermission } from "../policies/users.policy";
 import type { SessionsRepository } from "../repositories/sessions.repository";
 import type { StaffRolesRepository } from "../repositories/staff-roles.repository";
 import type { UsersRepository } from "../repositories/users.repository";
 import { AUDIT_ACTIONS, type AuditRecorder } from "@/platform/audit/audit.types";
 import type { Clock, TransactionRunner } from "./users.service";
+
+/**
+ * Another module reacts when an account can no longer be used (suspended, closing, closed): e.g. appointments cancels
+ * the person's upcoming visits. Runs inside the status change's transaction; returns what it did, by name (counts).
+ */
+export type AccountDeactivatedHandler = (
+  user: { id: string; accountType: string | null; status: UserStatus },
+  context: { actorId: string },
+  tx: DbClient,
+) => Promise<Record<string, number>>;
+
+/** Optional filters of the staff user list. */
+export interface UserListFilters {
+  q?: string;
+  accountType?: AccountType;
+  status?: UserStatus;
+}
 
 export interface AdminUsersServiceDeps {
   users: UsersRepository;
@@ -29,14 +46,15 @@ export interface AdminUsersServiceDeps {
  */
 export class AdminUsersService {
   private readonly clock: Clock;
+  private readonly deactivatedHandlers: AccountDeactivatedHandler[] = [];
 
   constructor(private readonly deps: AdminUsersServiceDeps) {
     this.clock = deps.clock ?? { now: () => new Date() };
   }
 
-  async list(actor: User, page: PageRequest): Promise<{ items: User[]; meta: PageMeta }> {
+  async list(actor: User, page: PageRequest, filters: UserListFilters = {}): Promise<{ items: User[]; meta: PageMeta }> {
     assertHasPermission(actor, "users.read");
-    const { items, total } = await this.deps.users.list(toSkipTake(page));
+    const { items, total } = await this.deps.users.list({ ...toSkipTake(page), ...filters });
     return { items, meta: buildPageMeta(page, total) };
   }
 
@@ -45,8 +63,41 @@ export class AdminUsersService {
     return this.requireUser(userId);
   }
 
+  /** Another module reacts when an account stops being usable (see AccountDeactivatedHandler). */
+  onAccountDeactivated(handler: AccountDeactivatedHandler): void {
+    this.deactivatedHandlers.push(handler);
+  }
+
+  /**
+   * Runs the other modules' handlers for an account that can no longer be used (inside the caller's transaction) and
+   * adds up what they did, e.g. `{ appointmentsCancelled: 2, rentalsCancelled: 1 }`. Also used when a user closes
+   * their own account.
+   */
+  async runAccountDeactivated(user: User, actorId: string, tx: DbClient): Promise<Record<string, number>> {
+    const effects: Record<string, number> = {};
+    for (const handler of this.deactivatedHandlers) {
+      for (const [key, count] of Object.entries(await handler({ id: user.id, accountType: user.accountType, status: user.status }, { actorId }, tx))) {
+        effects[key] = (effects[key] ?? 0) + count;
+      }
+    }
+    return effects;
+  }
+
   /** Changes the account status; if the user can no longer sign in, all their sessions are revoked. */
   async changeStatus(actor: User, userId: string, status: UserStatus, meta: Partial<RequestMeta> = {}): Promise<User> {
+    return (await this.changeStatusWithEffects(actor, userId, status, meta)).user;
+  }
+
+  /**
+   * As changeStatus, also saying what else changed: when the account can no longer sign in (suspended, closing,
+   * closed), the other modules' handlers run in the same transaction, e.g. `{ appointmentsCancelled: 3 }`.
+   */
+  async changeStatusWithEffects(
+    actor: User,
+    userId: string,
+    status: UserStatus,
+    meta: Partial<RequestMeta> = {},
+  ): Promise<{ user: User; effects: Record<string, number> }> {
     assertHasPermission(actor, "users.manage");
     return this.deps.runInTransaction(async (tx) => {
       const target = await this.requireUser(userId, tx);
@@ -55,15 +106,16 @@ export class AdminUsersService {
       const canStillSignIn = target.changeStatus(status, this.clock.now());
       await this.deps.users.save(target, tx);
       const revokedSessions = canStillSignIn ? 0 : await this.deps.sessions.revokeAllForUser(target.id, tx);
+      const effects = canStillSignIn ? {} : await this.runAccountDeactivated(target, actor.id, tx);
       await this.audit(
         AUDIT_ACTIONS.userStatusChanged,
         actor,
         target.id,
         meta,
-        { statusBefore, statusAfter: target.status, revokedSessions },
+        { statusBefore, statusAfter: target.status, revokedSessions, ...effects },
         tx,
       );
-      return target;
+      return { user: target, effects };
     });
   }
 

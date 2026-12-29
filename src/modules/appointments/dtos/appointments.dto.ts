@@ -8,6 +8,7 @@ import {
   APPOINTMENT_STATUSES,
   MAX_CANCEL_REASON,
   MAX_PATIENT_NOTE,
+  MAX_RESCHEDULES,
   lateFrom,
   noShowFrom,
 } from "../models/appointment.model";
@@ -15,6 +16,7 @@ import { MAX_AVAILABILITY_DAYS, localClock } from "../models/availability.model"
 import type { Availability, NextTimes, TimeOffPlace, TimeOffView } from "../services/appointments.service";
 import { MAX_TIME_OFF_NOTE, localTimeOff } from "../models/time-off.model";
 import { MAX_REVIEW_TEXT, REVIEW_TEXT_STATES, reviewDeadline } from "../models/review.model";
+import { dentistSeesPhone } from "../models/phone.model";
 import type { RatingSummary, ReviewView } from "../repositories/reviews.repository";
 import type { AppointmentView } from "../repositories/appointments.repository";
 
@@ -94,7 +96,19 @@ export const BookAppointmentRequest = z.object({
   time: LocalTime,
   /** Optional note to the dentist; no clinical details asked, no phone numbers, emails or links. */
   note: z.string().max(MAX_PATIENT_NOTE).default(""),
+  /** The patient's mobile phone: required while none is saved (400 PHONE_REQUIRED), saved for the next bookings. */
+  phone: z.string().max(30).nullish(),
 });
+
+/** POST /api/v1/appointments/{id}/reschedule { date, time } – a free time from /appointments/{id}/reschedule-times. */
+export const RescheduleRequest = z.object({ date: LocalDate, time: LocalTime });
+
+/** GET /api/v1/appointments/{id}/reschedule-times?from=&days= */
+export const RescheduleTimesQuery = z.object({ from: LocalDate.optional(), days: z.coerce.number().int().min(1).max(MAX_AVAILABILITY_DAYS).default(7) });
+
+/** PUT /api/v1/appointments/phone { phone } – the patient's mobile for appointments. */
+export const PhoneRequest = z.object({ phone: z.string().min(1).max(30) });
+export const PhoneResponse = z.object({ phone: z.string().nullable() });
 
 /** POST /api/v1/appointments/{id}/cancel */
 export const CancelAppointmentRequest = z.object({ reason: z.string().max(MAX_CANCEL_REASON).nullish() });
@@ -117,7 +131,8 @@ export const AppointmentResponse = z.object({
   note: z.string(),
   dentist: z.object({ id: z.uuid(), slug: z.string(), displayName: z.string(), specialty: z.string().nullable() }),
   /** The dentist sees the patient's name; the patient sees their own. */
-  patient: z.object({ name: z.string() }),
+  /** `phone`: only for the dentist, from booking until 7 days after the start, not on cancelled visits. */
+  patient: z.object({ name: z.string(), phone: z.string().nullable() }),
   place: z.object({
     locationId: z.uuid(),
     /** OWN: the dentist's practice; RENTED: a chair the dentist rents there. */
@@ -138,6 +153,8 @@ export const AppointmentResponse = z.object({
     late: z.boolean(),
   }),
   /** The dentist only: mark completed (from the start) or no-show (30 minutes after the start). */
+  /** The patient may move the visit to another free time until 30 minutes before, at most twice (`count` so far). */
+  reschedule: z.object({ canReschedule: z.boolean(), count: z.number().int(), max: z.number().int(), at: z.iso.datetime().nullable() }),
   canComplete: z.boolean(),
   canMarkNoShow: z.boolean(),
   noShowFrom: z.iso.datetime(),
@@ -165,7 +182,7 @@ export function toAppointmentResponse(view: AppointmentView, viewerId: string, n
     service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, durationMinutes: p.durationMinutes, priceFromMinor: p.priceFromMinor, currency: p.currency },
     note: p.patientNote,
     dentist: { id: view.dentist.id, slug: dentistSlug(view.dentist.displayName, view.dentist.id), displayName: view.dentist.displayName, specialty: view.dentist.specialty },
-    patient: { name: view.patient.name },
+    patient: { name: view.patient.name, phone: isDentist && dentistSeesPhone(p.status, p.startsAt, now) ? view.patient.phone : null },
     place: view.place,
     cancel: {
       canCancel: a.canCancel(now),
@@ -175,6 +192,12 @@ export function toAppointmentResponse(view: AppointmentView, viewerId: string, n
       reason: p.cancelReason,
       late: p.lateCancellation,
     },
+    reschedule: {
+      canReschedule: !isDentist && a.rescheduleBlocker(now) === null,
+      count: p.rescheduleCount,
+      max: MAX_RESCHEDULES,
+      at: p.rescheduledAt?.toISOString() ?? null,
+    },
     canComplete: isDentist && a.canComplete(now),
     canMarkNoShow: isDentist && a.canMarkNoShow(now),
     noShowFrom: noShowFrom(p.startsAt).toISOString(),
@@ -183,6 +206,62 @@ export function toAppointmentResponse(view: AppointmentView, viewerId: string, n
       deadline: p.status === "COMPLETED" && p.closedAt ? reviewDeadline(p.closedAt).toISOString() : null,
       given: view.review ? { id: view.review.id, rating: view.review.rating, commentState: view.review.commentState as (typeof REVIEW_TEXT_STATES)[number] } : null,
     },
+  };
+}
+
+// ── Staff ────────────────────────────────────────────────
+
+/** GET /api/v1/appointments/staff?userId=&side=patient|dentist&scope=upcoming|past&page=&limit= */
+export const StaffAppointmentListQuery = AppointmentListQuery.extend({ userId: z.uuid(), side: z.enum(["patient", "dentist"]).default("patient") });
+
+/** POST /api/v1/appointments/{id}/staff-cancel { reason } – told to both sides. */
+export const StaffCancelRequest = z.object({ reason: z.string().trim().min(5, "Give the reason (at least 5 characters).").max(MAX_CANCEL_REASON) });
+
+/** A person's record as patient or as dentist (staff). */
+export const AppointmentHistoryResponse = z.object({
+  upcoming: z.number().int(),
+  completed: z.number().int(),
+  noShows: z.number().int(),
+  cancelled: z.number().int(),
+  lateCancelled: z.number().int(),
+  cancelledByOthers: z.number().int(),
+});
+
+/** A visit as staff see it: both people, the place, how it ended. */
+export const StaffAppointmentResponse = z.object({
+  id: z.uuid(),
+  status: z.enum(APPOINTMENT_STATUSES),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  timezone: z.string(),
+  local: z.object({ date: z.string(), start: z.string(), end: z.string() }),
+  service: z.object({ code: z.enum(SERVICE_CODES).nullable(), name: z.string().nullable(), durationMinutes: z.number().int() }),
+  dentist: z.object({ id: z.uuid(), displayName: z.string() }),
+  patient: z.object({ id: z.uuid(), name: z.string(), phone: z.string().nullable() }),
+  place: z.object({ clinicName: z.string(), addressLine1: z.string(), municipality: z.string(), kind: z.enum(["OWN", "RENTED"]) }),
+  bookedAt: z.iso.datetime(),
+  cancel: z.object({ canCancel: z.boolean(), by: z.enum(APPOINTMENT_CANCELLERS).nullable(), at: z.iso.datetime().nullable(), reason: z.string().nullable(), late: z.boolean() }),
+  review: z.object({ rating: z.number().int(), commentState: z.enum(REVIEW_TEXT_STATES) }).nullable(),
+});
+export type StaffAppointmentResponse = z.infer<typeof StaffAppointmentResponse>;
+
+export function toStaffAppointmentResponse(view: AppointmentView, now: Date = new Date()): StaffAppointmentResponse {
+  const a = view.appointment;
+  const p = a.toSnapshot();
+  return {
+    id: p.id,
+    status: p.status,
+    startsAt: p.startsAt.toISOString(),
+    endsAt: p.endsAt.toISOString(),
+    timezone: p.timezone,
+    local: { date: zonedDate(p.startsAt, p.timezone), start: localClock(p.startsAt.getTime(), p.timezone), end: localClock(p.endsAt.getTime(), p.timezone) },
+    service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, durationMinutes: p.durationMinutes },
+    dentist: { id: view.dentist.id, displayName: view.dentist.displayName },
+    patient: { id: view.patient.id, name: view.patient.name, phone: view.patient.phone },
+    place: { clinicName: view.place.clinicName, addressLine1: view.place.addressLine1, municipality: view.place.municipality, kind: view.place.kind },
+    bookedAt: p.createdAt.toISOString(),
+    cancel: { canCancel: a.canCancel(now), by: p.cancelledBy, at: p.cancelledAt?.toISOString() ?? null, reason: p.cancelReason, late: p.lateCancellation },
+    review: view.review ? { rating: view.review.rating, commentState: view.review.commentState as (typeof REVIEW_TEXT_STATES)[number] } : null,
   };
 }
 

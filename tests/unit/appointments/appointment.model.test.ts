@@ -6,11 +6,24 @@ const base = (): AppointmentProps => ({
   id: "a1", patientId: "p", dentistId: "d", locationId: "l", rentalId: null, serviceCode: "CHECKUP", serviceName: null,
   durationMinutes: 30, priceFromMinor: 3000, currency: "EUR", startsAt: START, endsAt: new Date(START.getTime() + 1_800_000),
   timezone: "Europe/Athens", status: "CONFIRMED", patientNote: "", cancelledBy: null, cancelledById: null, cancelledAt: null,
-  cancelReason: null, lateCancellation: false, closedAt: null, createdAt: new Date("2027-01-01T00:00:00Z"),
+  cancelReason: null, lateCancellation: false, closedAt: null, createdAt: new Date("2027-01-01T00:00:00Z"), rescheduleCount: 0, rescheduledAt: null,
 });
 const minutes = (n: number) => new Date(START.getTime() + n * 60_000);
 
 describe("appointment", () => {
+  it("moves to another time until 30 minutes before, at most twice, keeping its length", () => {
+    const visit = Appointment.fromProps(base());
+    visit.reschedule(minutes(60), "rental-2", minutes(-120));
+    expect(visit.toSnapshot()).toMatchObject({ startsAt: minutes(60), endsAt: minutes(90), rentalId: "rental-2", rescheduleCount: 1, rescheduledAt: minutes(-120) });
+    expect(() => visit.reschedule(minutes(60), null, minutes(0))).toThrow(expect.objectContaining({ code: "APPOINTMENT_RESCHEDULE", details: { reason: "SAME_TIME" } }));
+    expect(visit.rescheduleBlocker(minutes(35))).toBe("LATE");
+    visit.reschedule(minutes(120), null, minutes(0));
+    expect(visit.rescheduleBlocker(minutes(0))).toBe("LIMIT");
+    const cancelled = Appointment.fromProps({ ...base(), status: "CANCELLED" });
+    expect(cancelled.rescheduleBlocker(minutes(-600))).toBe("STATUS");
+  });
+
+
   it("cancels freely until 30 minutes before; later needs a reason and is late; not after the start", () => {
     const early = Appointment.fromProps(base());
     early.cancel("PATIENT", "p", minutes(-31), null);

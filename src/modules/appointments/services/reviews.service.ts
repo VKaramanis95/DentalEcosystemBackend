@@ -77,6 +77,12 @@ export class ReviewsService {
     return { items, meta: buildPageMeta(page, total), summary };
   }
 
+  /** The patient's own reviews (all states: they see whether a text waits, was approved or rejected, and why). */
+  async listMine(user: User, page: PageRequest): Promise<{ items: ReviewView[]; meta: PageMeta }> {
+    const { items, total } = await this.deps.reviews.listForPatient(user.id, toSkipTake(page));
+    return { items, meta: buildPageMeta(page, total) };
+  }
+
   /** Public: a listed dentist's reviews (texts only once approved) and their rating. */
   async listPublic(slug: string, page: PageRequest): Promise<{ items: ReviewView[]; meta: PageMeta; summary: RatingSummary }> {
     const id = idFromSlug(slug);

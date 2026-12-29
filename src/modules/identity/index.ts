@@ -1,4 +1,5 @@
-export { usersService, adminUsersService, usernamesService, setProfessionalVerification } from "./container";
+export { usersService, adminUsersService, usernamesService, accountClosureService, setProfessionalVerification, registerAccountDeactivatedHandler } from "./container";
+export type { AccountDeactivatedHandler } from "./services/admin-users.service";
 export { bootstrapSuperAdmin } from "./services/bootstrap.service";
 export { authHandler } from "./controllers/auth.controller";
 export { getApprovedUsername } from "./container";
@@ -6,13 +7,13 @@ export type { UserRead, AccountType, VerificationStatus } from "./models/user.mo
 export { assertHasPermission } from "./policies/users.policy";
 export { optionalAuth, requireAuth } from "./middleware/require-auth";
 export { requirePermission } from "./middleware/require-permission";
-export { ACCOUNT_TYPES, PLATFORM_ROLES } from "./models/user.model";
+export { ACCOUNT_TYPES, PLATFORM_ROLES, USER_STATUSES } from "./models/user.model";
 export { assignStaffRole, changeUserStatus, deleteUser, getUser, listUsers, revokeStaffRole, setUserVerification } from "./controllers/admin-users.controller";
 export { checkUsername, getMyUsername, requestUsername } from "./controllers/usernames.controller";
-export { getMe } from "./controllers/users.controller";
+export { getMe, updateMyName, closeMyAccount } from "./controllers/users.controller";
 export { AdminUserResponse, StaffRoleRequest, UpdateStatusRequest, UpdateVerificationRequest } from "./dtos/admin-users.dto";
 export { MyUsernameResponse, UsernameCheckRequest, UsernameRequest, UsernameResponse } from "./dtos/usernames.dto";
-export { MeResponse } from "./dtos/users.dto";
+export { MeResponse, UpdateMyNameRequest, CloseMyAccountRequest } from "./dtos/users.dto";
 export { USERNAME_PROBLEMS, USERNAME_STATES } from "./models/username.model";
 export { auth } from "./config/auth";
 export { rolesWithPermission } from "./policies/permissions";

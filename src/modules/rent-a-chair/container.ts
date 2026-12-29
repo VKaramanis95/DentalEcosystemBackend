@@ -7,6 +7,7 @@ import { PrismaCommissionRepository } from "./repositories/commission.repository
 import { CommissionService } from "./services/commission.service";
 import { ensureDentistServices, getLocationOwnerIds, getLocationSummary, getOwnedLocation, isLocationOwner, registerLocationApprovedHandler, registerLocationUsageCheck } from "@/modules/practices";
 import { notificationsService } from "@/modules/notifications";
+import { registerAccountDeactivatedHandler } from "@/modules/identity";
 import { ChairsService } from "./services/chairs.service";
 import { RentalsService } from "./services/rentals.service";
 
@@ -48,5 +49,8 @@ registerLocationApprovedHandler((locationId, context, db) => chairsService.publi
 
 /** appointments: cancel the renter's patient visits when a rental is cancelled (inside its transaction). */
 export const registerRentalCancelledHandler = rentalsService.onRentalCancelled.bind(rentalsService);
+
+// Suspending or closing an account ends its chair rentals and waiting requests (identity asks; rent-a-chair answers).
+registerAccountDeactivatedHandler(rentalsService.endForDeactivatedAccount);
 /** appointments: how many upcoming visits depend on each rental. */
 export const registerRentalAppointmentsCounter = rentalsService.countAppointmentsWith.bind(rentalsService);

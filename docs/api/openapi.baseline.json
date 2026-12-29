@@ -316,7 +316,8 @@
                     "enum": [
                       "PATIENT",
                       "DENTIST",
-                      "SYSTEM"
+                      "SYSTEM",
+                      "STAFF"
                     ],
                     "type": "string"
                   },
@@ -425,10 +426,17 @@
             "properties": {
               "name": {
                 "type": "string"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
-              "name"
+              "name",
+              "phone"
             ],
             "type": "object"
           },
@@ -474,6 +482,43 @@
               "addressLine2",
               "postalCode",
               "municipality"
+            ],
+            "type": "object"
+          },
+          "reschedule": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "canReschedule": {
+                "type": "boolean"
+              },
+              "count": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "max": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "canReschedule",
+              "count",
+              "max",
+              "at"
             ],
             "type": "object"
           },
@@ -645,10 +690,56 @@
           "patient",
           "place",
           "cancel",
+          "reschedule",
           "canComplete",
           "canMarkNoShow",
           "noShowFrom",
           "review"
+        ],
+        "type": "object"
+      },
+      "AppointmentHistory": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "cancelledByOthers": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "completed": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "lateCancelled": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "noShows": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "upcoming": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upcoming",
+          "completed",
+          "noShows",
+          "cancelled",
+          "lateCancelled",
+          "cancelledByOthers"
         ],
         "type": "object"
       },
@@ -723,6 +814,17 @@
             "default": "",
             "maxLength": 500,
             "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "serviceId": {
             "format": "uuid",
@@ -1540,6 +1642,20 @@
         },
         "required": [
           "publicName"
+        ],
+        "type": "object"
+      },
+      "CloseMyAccountRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
         ],
         "type": "object"
       },
@@ -2834,6 +2950,21 @@
         ],
         "type": "object"
       },
+      "FavoriteIds": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "HideReviewRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
@@ -2854,6 +2985,39 @@
         },
         "required": [
           "hidden"
+        ],
+        "type": "object"
+      },
+      "JobResult": {
+        "properties": {
+          "count": {
+            "description": "Items handled; null when the job is off or failed.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "job": {
+            "enum": [
+              "reminders",
+              "day-summaries",
+              "review-invites",
+              "erase-accounts",
+              "notification-emails"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "job",
+          "ok",
+          "count"
         ],
         "type": "object"
       },
@@ -4573,6 +4737,9 @@
               "APPOINTMENT_CONFIRMED",
               "APPOINTMENT_CANCELLED",
               "APPOINTMENT_NO_SHOW",
+              "APPOINTMENT_RESCHEDULED",
+              "DENTIST_DAY_SUMMARY",
+              "REVIEW_INVITE",
               "APPOINTMENT_REMINDER",
               "REVIEW_RECEIVED",
               "REVIEW_REJECTED",
@@ -4701,6 +4868,36 @@
         },
         "required": [
           "days"
+        ],
+        "type": "object"
+      },
+      "Phone": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "type": "object"
+      },
+      "PhoneRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "phone": {
+            "maxLength": 30,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
         ],
         "type": "object"
       },
@@ -6082,6 +6279,24 @@
         ],
         "type": "object"
       },
+      "RescheduleRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "time"
+        ],
+        "type": "object"
+      },
       "Review": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -6621,6 +6836,298 @@
         ],
         "type": "object"
       },
+      "StaffAppointment": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "bookedAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "cancel": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "by": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "PATIENT",
+                      "DENTIST",
+                      "SYSTEM",
+                      "STAFF"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "canCancel": {
+                "type": "boolean"
+              },
+              "late": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "canCancel",
+              "by",
+              "at",
+              "reason",
+              "late"
+            ],
+            "type": "object"
+          },
+          "dentist": {
+            "additionalProperties": false,
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "displayName"
+            ],
+            "type": "object"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "local": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "patient": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "phone"
+            ],
+            "type": "object"
+          },
+          "place": {
+            "additionalProperties": false,
+            "properties": {
+              "addressLine1": {
+                "type": "string"
+              },
+              "clinicName": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "OWN",
+                  "RENTED"
+                ],
+                "type": "string"
+              },
+              "municipality": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clinicName",
+              "addressLine1",
+              "municipality",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "commentState": {
+                    "enum": [
+                      "NONE",
+                      "PENDING",
+                      "APPROVED",
+                      "REJECTED"
+                    ],
+                    "type": "string"
+                  },
+                  "rating": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "rating",
+                  "commentState"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "CHECKUP",
+                      "CLEANING",
+                      "FILLING",
+                      "ROOT_CANAL",
+                      "EXTRACTION",
+                      "WISDOM_TOOTH",
+                      "IMPLANT",
+                      "CROWN",
+                      "DENTURES",
+                      "WHITENING",
+                      "PERIODONTAL",
+                      "ORTHODONTIC_CONSULT",
+                      "PEDIATRIC",
+                      "XRAY",
+                      "EMERGENCY"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "durationMinutes": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "durationMinutes"
+            ],
+            "type": "object"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "CONFIRMED",
+              "COMPLETED",
+              "NO_SHOW",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "startsAt",
+          "endsAt",
+          "timezone",
+          "local",
+          "service",
+          "dentist",
+          "patient",
+          "place",
+          "bookedAt",
+          "cancel",
+          "review"
+        ],
+        "type": "object"
+      },
+      "StaffCancelRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "StaffRoleRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -6925,6 +7432,22 @@
         ],
         "type": "object"
       },
+      "UpdateMyNameRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
       "UpdateStatusRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -7121,6 +7644,11 @@
     "securitySchemes": {
       "bearerAuth": {
         "description": "The `token` from the sign-in response (or the `set-auth-token` header).",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cronSecret": {
+        "description": "CRON_SECRET from the server's .env (scheduled-job endpoints only).",
         "scheme": "bearer",
         "type": "http"
       },
@@ -9282,7 +9810,7 @@
     },
     "/api/v1/appointments": {
       "post": {
-        "description": "Patient accounts. Instant booking: confirmed at once, both sides are told. The time must be one of the free starts (local date and time at the address). Service, duration and price are frozen. Up to 5 upcoming visits per patient, none overlapping. 403 `APPOINTMENT_PATIENTS_ONLY`; 404 `BOOKING_NOT_FOUND`; 409 `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_LIMIT`; 400 `APPOINTMENT_CONTACT_DETAILS`.",
+        "description": "Patient accounts. Instant booking: confirmed at once, both sides are told. The time must be one of the free starts (local date and time at the address). Service, duration and price are frozen. Up to 5 upcoming visits per patient, none overlapping. 403 `APPOINTMENT_PATIENTS_ONLY`; 404 `BOOKING_NOT_FOUND`; 409 `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`, `APPOINTMENT_LIMIT`; 400 `APPOINTMENT_CONTACT_DETAILS`. The patient's mobile `phone` is required while none is saved (400 `PHONE_REQUIRED`, `PHONE_INVALID`) and is saved for the next bookings.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9594,6 +10122,280 @@
         "summary": "My appointments (patient)",
         "tags": [
           "Appointments"
+        ]
+      }
+    },
+    "/api/v1/appointments/phone": {
+      "get": {
+        "description": "`phone` is null until given (at the first booking). Only the dentist of an upcoming or recent visit sees it (until 7 days after the start, not on cancelled visits), and staff. 403 `APPOINTMENT_PATIENTS_ONLY`.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Phone"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The phone"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My mobile phone for appointments (patient)",
+        "tags": [
+          "Appointments"
+        ]
+      },
+      "put": {
+        "description": "Greek mobiles 69… (with or without +30), or + and the country code; stored as + and digits. 400 `PHONE_INVALID`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Phone"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved phone"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change my mobile phone (patient)",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/api/v1/appointments/staff": {
+      "get": {
+        "description": "Staff only. Needs an ACTIVE account with the **users.read** permission. The visits of one user as patient (`side=patient`) or as dentist (`side=dentist`), upcoming or past. `meta.history`: upcoming, completed, no-shows, cancelled by them (and how many late), cancelled by the other side or staff.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "default": "patient",
+              "enum": [
+                "patient",
+                "dentist"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "upcoming",
+              "enum": [
+                "upcoming",
+                "past"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/StaffAppointment"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page; meta.history (AppointmentHistory)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "A person's appointments (staff)",
+        "tags": [
+          "Admin – appointments"
         ]
       }
     },
@@ -10132,6 +10934,214 @@
         ]
       }
     },
+    "/api/v1/appointments/{id}/reschedule": {
+      "post": {
+        "description": "One of the free times from `reschedule-times`, until 30 minutes before the visit and at most twice per visit; the booking rules apply (2 hours' notice, 8 weeks ahead). The dentist is told (APPOINTMENT_RESCHEDULED) and the reminders are sent again for the new time. 409 `APPOINTMENT_RESCHEDULE` (`details.reason` STATUS, LATE, LIMIT, SAME_TIME), `SLOT_NOT_AVAILABLE`, `APPOINTMENT_OVERLAP`.",
+        "parameters": [
+          {
+            "description": "Appointment id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Appointment"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The appointment at its new time"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Move my appointment to another time (patient)",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/api/v1/appointments/{id}/reschedule-times": {
+      "get": {
+        "description": "Same dentist, address and service length; the visit's own time is not counted as taken and not listed. Same shape as the public availability. 409 `APPOINTMENT_RESCHEDULE` (`details.reason` STATUS, LATE, LIMIT) when it cannot be moved; 404 `BOOKING_NOT_FOUND` when the dentist or address is no longer listed.",
+        "parameters": [
+          {
+            "description": "Appointment id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 14,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Availability"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Free times"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Free times to move my appointment to (patient)",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
     "/api/v1/appointments/{id}/review": {
       "post": {
         "description": "The patient, once, within 30 days of the dentist marking the visit completed. Stars count at once; the comment is public once staff approve it. The dentist is told. 409 `REVIEW_NOT_ALLOWED` (`details.reason` NOT_COMPLETED, EXPIRED, ALREADY_REVIEWED); 400 `APPOINTMENT_CONTACT_DETAILS`.",
@@ -10228,6 +11238,115 @@
         "summary": "Review a completed visit",
         "tags": [
           "Reviews"
+        ]
+      }
+    },
+    "/api/v1/appointments/{id}/staff-cancel": {
+      "post": {
+        "description": "Staff only. Needs an ACTIVE account with the **support.manage** permission. Until the start, with a reason (5+ characters) that both the patient and the dentist are told. It never counts as a late cancellation for either of them. 409 `APPOINTMENT_STATE`.",
+        "parameters": [
+          {
+            "description": "Appointment id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffAppointment"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The appointment (CANCELLED)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Cancel an appointment (staff)",
+        "tags": [
+          "Admin – appointments"
         ]
       }
     },
@@ -12621,6 +13740,278 @@
         ]
       }
     },
+    "/api/v1/favorites": {
+      "get": {
+        "description": "The saved dentists still listed in Find a dentist, newest first, as search cards. 403 `APPOINTMENT_PATIENTS_ONLY`.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/DentistCard"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cards"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My saved dentists (patient)",
+        "tags": [
+          "Favourites"
+        ]
+      }
+    },
+    "/api/v1/favorites/ids": {
+      "get": {
+        "description": "For the hearts on cards and profiles.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FavoriteIds"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{ ids }`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Ids of my saved dentists (patient)",
+        "tags": [
+          "Favourites"
+        ]
+      }
+    },
+    "/api/v1/favorites/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Dentist id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FavoriteIds"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{ ids }`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Remove a saved dentist (patient)",
+        "tags": [
+          "Favourites"
+        ]
+      },
+      "put": {
+        "description": "A listed dentist (404 `BOOKING_NOT_FOUND` otherwise); saving twice changes nothing; up to 50 (409 `FAVORITES_LIMIT`). Returns the saved ids.",
+        "parameters": [
+          {
+            "description": "Dentist id (UUID)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FavoriteIds"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{ ids }`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Save a dentist (patient)",
+        "tags": [
+          "Favourites"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "responses": {
@@ -12653,6 +14044,930 @@
         "summary": "Health check",
         "tags": [
           "System"
+        ]
+      }
+    },
+    "/api/v1/jobs/day-summaries": {
+      "get": {
+        "description": "From 07:00 Greek time, one summary of the day's visits per dentist (once a day). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Dentists' morning summaries",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "From 07:00 Greek time, one summary of the day's visits per dentist (once a day). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Dentists' morning summaries",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/erase-accounts": {
+      "get": {
+        "description": "Personal data of accounts closed at least 30 days ago. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Erase closed accounts",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "Personal data of accounts closed at least 30 days ago. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Erase closed accounts",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/notification-emails": {
+      "get": {
+        "description": "Sends the waiting notification emails when NOTIFICATION_EMAILS=true (otherwise `count` is null). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Notification emails",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "Sends the waiting notification emails when NOTIFICATION_EMAILS=true (otherwise `count` is null). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Notification emails",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/reminders": {
+      "get": {
+        "description": "Patients' reminders 24 hours and 2 hours before a confirmed visit (each once). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Appointment reminders",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "Patients' reminders 24 hours and 2 hours before a confirmed visit (each once). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Appointment reminders",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/review-invites": {
+      "get": {
+        "description": "From 10:00 the day after a completed visit without a review (visits of the last 7 days, once each). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Review invitations",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "From 10:00 the day after a completed visit without a review (visits of the last 7 days, once each). For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "Review invitations",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/run": {
+      "get": {
+        "description": "Runs every job below, in order: reminders, day-summaries, review-invites, erase-accounts, notification-emails. Call it every 5 minutes. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "All scheduled jobs",
+        "tags": [
+          "Scheduled jobs"
+        ]
+      },
+      "post": {
+        "description": "Runs every job below, in order: reminders, day-summaries, review-invites, erase-accounts, notification-emails. Call it every 5 minutes. For a scheduler (e.g. Vercel Cron): `Authorization: Bearer <CRON_SECRET>`. Safe to call as often as you like. `?now=` (ISO time) runs it as if it were then (not in production). Returns each job's result; a failed job has `ok: false` (details in the log). 401 wrong secret; 503 CRON_SECRET not set.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "now",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/JobResult"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cronSecret": []
+          }
+        ],
+        "summary": "All scheduled jobs",
+        "tags": [
+          "Scheduled jobs"
         ]
       }
     },
@@ -14271,7 +16586,7 @@
     },
     "/api/v1/notifications": {
       "get": {
-        "description": "Signed in. Newest first; `unread=true` for unread only. `meta.unread` is the unread count. Each has a `type` (LICENCE_APPROVED, LICENCE_REJECTED, USERNAME_APPROVED, USERNAME_REJECTED, LOCATION_APPROVED, LOCATION_REJECTED, CHAIR_TAKEN_DOWN, CHAIR_REACTIVATED, CHAIRS_PUBLISHED, CHAIRS_READY_TO_PUBLISH, RENTAL_REQUESTED, RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED, RENTAL_WITHDRAWN, RENTAL_CANCELLED, RENTAL_REVIEWED, RENTAL_BLOCKED, APPOINTMENT_BOOKED, APPOINTMENT_CONFIRMED, APPOINTMENT_CANCELLED, APPOINTMENT_NO_SHOW, APPOINTMENT_REMINDER, REVIEW_RECEIVED, REVIEW_REJECTED, ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED, ADMIN_REVIEW_TO_CHECK), `data` for the text and a `link` (website path). Staff also get the ADMIN_* types for things waiting for their check.",
+        "description": "Signed in. Newest first; `unread=true` for unread only. `meta.unread` is the unread count. Each has a `type` (LICENCE_APPROVED, LICENCE_REJECTED, USERNAME_APPROVED, USERNAME_REJECTED, LOCATION_APPROVED, LOCATION_REJECTED, CHAIR_TAKEN_DOWN, CHAIR_REACTIVATED, CHAIRS_PUBLISHED, CHAIRS_READY_TO_PUBLISH, RENTAL_REQUESTED, RENTAL_ACCEPTED, RENTAL_DECLINED, RENTAL_AUTO_DECLINED, RENTAL_WITHDRAWN, RENTAL_CANCELLED, RENTAL_REVIEWED, RENTAL_BLOCKED, APPOINTMENT_BOOKED, APPOINTMENT_CONFIRMED, APPOINTMENT_CANCELLED, APPOINTMENT_NO_SHOW, APPOINTMENT_RESCHEDULED, DENTIST_DAY_SUMMARY, REVIEW_INVITE, APPOINTMENT_REMINDER, REVIEW_RECEIVED, REVIEW_REJECTED, ADMIN_LICENCE_SUBMITTED, ADMIN_LOCATION_SUBMITTED, ADMIN_CHAIR_PUBLISHED, ADMIN_USERNAME_REQUESTED, ADMIN_REVIEW_TO_CHECK), `data` for the text and a `link` (website path). Staff also get the ADMIN_* types for things waiting for their check.",
         "parameters": [
           {
             "in": "query",
@@ -15521,6 +17836,103 @@
         ]
       }
     },
+    "/api/v1/reviews/mine": {
+      "get": {
+        "description": "Every review the patient wrote, newest first, with the states of the comment and of the dentist's reply (and why a text was not approved).",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Review"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "My reviews (patient)",
+        "tags": [
+          "Reviews"
+        ]
+      }
+    },
     "/api/v1/reviews/moderation": {
       "get": {
         "description": "verification.review. `state=TO_CHECK` (a comment or reply waiting), `HIDDEN` or `ALL`.",
@@ -16177,8 +18589,47 @@
     },
     "/api/v1/users": {
       "get": {
-        "description": "Staff only. Needs an ACTIVE account with the **users.read** permission.",
+        "description": "Staff only. Needs an ACTIVE account with the **users.read** permission. Newest first. `q`: part of the name or email (2+ characters, any case).",
         "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "accountType",
+            "schema": {
+              "enum": [
+                "PATIENT",
+                "DENTIST",
+                "DENTAL_TECHNICIAN",
+                "DENTAL_SERVICES",
+                "DENTAL_BUSINESS"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "PENDING",
+                "ACTIVE",
+                "RESTRICTED",
+                "SUSPENDED",
+                "CLOSURE_PENDING",
+                "CLOSED",
+                "ANONYMIZED"
+              ],
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -16327,6 +18778,99 @@
         ]
       }
     },
+    "/api/v1/users/me/closure": {
+      "post": {
+        "description": "With the password: the account goes to CLOSURE_PENDING at once (every session ends, sign-in stops), upcoming appointments and chair rentals are cancelled (the other side is told; `meta` says how many), and the personal data is erased after 30 days (`data.erasureAfter`). Support can reopen it before then. 400 `WRONG_PASSWORD`; 403 for staff accounts; 422 when it is already closing.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseMyAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "erasureAfter": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "`{ erasureAfter }`"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Close my account",
+        "tags": [
+          "My account"
+        ]
+      }
+    },
     "/api/v1/users/me/dentist-profile": {
       "get": {
         "description": "Dentist accounts only (403 `PROFILE_NOT_AVAILABLE` otherwise). `profile` is null before the first save; `suggestedDisplayName` comes from the account's first and last name. Allowed for PENDING and RESTRICTED accounts too.",
@@ -16459,6 +19003,45 @@
         ]
       }
     },
+    "/api/v1/users/me/export": {
+      "get": {
+        "description": "Everything kept about the signed-in user (account, profile, licences, phone, appointments, reviews, rentals, practices, notifications, activity) as one JSON file (`Content-Disposition: attachment`). Other people appear only as far as the user's own records need them, without their contact details.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The JSON file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download my data",
+        "tags": [
+          "My account"
+        ]
+      }
+    },
     "/api/v1/users/me/licence": {
       "get": {
         "description": "Dentists and dental technicians: the newest licence submission and its review result. `required` is false for other account types. Allowed for PENDING and RESTRICTED accounts too.",
@@ -16586,6 +19169,83 @@
           }
         ],
         "summary": "Submit or correct my licence details",
+        "tags": [
+          "My account"
+        ]
+      }
+    },
+    "/api/v1/users/me/name": {
+      "patch": {
+        "description": "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMyNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Me"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed-in user"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing permission, or limited access (PENDING / RESTRICTED account)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change my name (patient)",
         "tags": [
           "My account"
         ]
@@ -17268,7 +19928,7 @@
     },
     "/api/v1/users/{id}/status": {
       "patch": {
-        "description": "Staff only. Needs an ACTIVE account with the **users.manage** permission. Allowed changes: PENDING → ACTIVE/SUSPENDED/CLOSURE_PENDING; ACTIVE → RESTRICTED/SUSPENDED/CLOSURE_PENDING; RESTRICTED → ACTIVE/SUSPENDED/CLOSURE_PENDING; SUSPENDED → ACTIVE/RESTRICTED/CLOSURE_PENDING; CLOSURE_PENDING → ACTIVE/CLOSED. Suspending or closing ends all the user's sessions. Staff cannot change their own status.",
+        "description": "Staff only. Needs an ACTIVE account with the **users.manage** permission. Allowed changes: PENDING → ACTIVE/SUSPENDED/CLOSURE_PENDING; ACTIVE → RESTRICTED/SUSPENDED/CLOSURE_PENDING; RESTRICTED → ACTIVE/SUSPENDED/CLOSURE_PENDING; SUSPENDED → ACTIVE/RESTRICTED/CLOSURE_PENDING; CLOSURE_PENDING → ACTIVE/CLOSED. Suspending or closing ends all the user's sessions and cancels their upcoming appointments (as patient or dentist; the other side is told), ends their chair rentals not ended yet (as renter or owner; never counted as anyone's cancellation) and closes their waiting rental requests; `meta.appointmentsCancelled`, `meta.rentalsCancelled`, `meta.rentalRequestsClosed` say how many. Their chairs disappear from Find a chair. Reactivating does not bring any of this back. Staff cannot change their own status.",
         "parameters": [
           {
             "description": "User id (UUID)",
@@ -17493,6 +20153,10 @@
       "name": "Admin – users"
     },
     {
+      "description": "Staff see and cancel patients' appointments",
+      "name": "Admin – appointments"
+    },
+    {
       "description": "Super admin manages staff roles",
       "name": "Admin – staff roles"
     },
@@ -17527,6 +20191,14 @@
     {
       "description": "Public search and profiles of verified dentists (no sign-in)",
       "name": "Find a dentist"
+    },
+    {
+      "description": "Called by a scheduler every 5 minutes with CRON_SECRET; the same as `npm run jobs:run`",
+      "name": "Scheduled jobs"
+    },
+    {
+      "description": "Patients save dentists to book again quickly",
+      "name": "Favourites"
     },
     {
       "description": "Patients review completed visits; dentists reply; staff approve texts and hide reviews",

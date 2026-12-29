@@ -1,4 +1,4 @@
-import type { UserRead as User } from "@/modules/identity";
+import { assertHasPermission, type AccountDeactivatedHandler, type UserRead as User } from "@/modules/identity";
 import { idFromSlug, type DirectoryLocation, type DirectoryProfile, type DirectoryService } from "@/modules/directory";
 import { parseClock } from "@/modules/practices";
 import { containsContactDetails, type RentalCancelledHandler } from "@/modules/rent-a-chair";
@@ -7,8 +7,9 @@ import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/pl
 import type { RequestMeta } from "@/platform/utils/request-meta";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
-import { daysBetween, zonedDate, zonedToUtc } from "@/platform/utils/zoned-time";
+import { addDays, daysBetween, zonedDate, zonedParts, zonedToUtc } from "@/platform/utils/zoned-time";
 import { MAX_UPCOMING_PER_PATIENT, type Appointment, type AppointmentCanceller } from "../models/appointment.model";
+import { normalizePhone } from "../models/phone.model";
 import { DEFAULT_TIME_ZONE, timeOffSpan, type TimeOffInput, type TimeOffProps } from "../models/time-off.model";
 import {
   MAX_AVAILABILITY_DAYS,
@@ -23,6 +24,9 @@ import {
   type FreeSlot,
 } from "../models/availability.model";
 import {
+  PhoneInvalidError,
+  PhoneRequiredError,
+  RescheduleNotAllowedError,
   AppointmentContactDetailsError,
   AppointmentNotFoundError,
   BookingOptionNotFoundError,
@@ -36,7 +40,7 @@ import {
   TimeOffInPastError,
   TimeOffNotFoundError,
 } from "../errors/appointments.errors";
-import type { AppointmentScope, AppointmentView, AppointmentsRepository, ReminderCandidate, ReminderKind } from "../repositories/appointments.repository";
+import type { AppointmentHistory, AppointmentScope, AppointmentSide, AppointmentView, AppointmentsRepository, ReminderCandidate, ReminderKind } from "../repositories/appointments.repository";
 
 export interface AppointmentsServiceDeps {
   appointments: AppointmentsRepository;
@@ -73,6 +77,8 @@ export interface BookingInput {
   date: string;
   time: string;
   note?: string;
+  /** The patient's mobile phone; needed when none is saved yet, and saved when given. */
+  phone?: string | null;
 }
 
 /** One address on the "Find a dentist" card with its first days with free times, for the card's service there. */
@@ -174,6 +180,9 @@ export class AppointmentsService {
     if (patient.accountType !== "PATIENT") throw new PatientsOnlyError();
     const note = (input.note ?? "").trim();
     if (note && containsContactDetails(note)) throw new AppointmentContactDetailsError();
+    const given = input.phone?.trim() ? normalizePhone(input.phone) : null;
+    if (input.phone?.trim() && !given) throw new PhoneInvalidError();
+    if (!given && !(await this.deps.appointments.findPhone(patient.id))) throw new PhoneRequiredError();
     const now = this.now();
     const id = await this.deps.runInTransaction(async (tx) => {
       // One booking at a time per dentist and per patient: the free times are read again under the lock.
@@ -211,6 +220,7 @@ export class AppointmentsService {
         },
         tx,
       );
+      if (given) await this.deps.appointments.savePhone(patient.id, given, tx);
       await this.audit(AUDIT_ACTIONS.appointmentBooked, patient.id, appointment.id, meta, { dentistId: profile.id, locationId: option.location.id, rental: Boolean(slot.rentalId) }, tx);
       const data = { startsAt: startsAt.toISOString(), service: service.code ?? service.customName ?? "", clinic: option.location.clinicName };
       await this.notifyOne(profile.id, "APPOINTMENT_BOOKED", NOTIFICATION_LINKS.dentistAppointments, { ...data, patient: patientName(patient) }, tx);
@@ -296,6 +306,141 @@ export class AppointmentsService {
     return visits.length;
   };
 
+  // ── Morning summary and review invitations ───────────────
+
+  /**
+   * From 07:00 (Greek time): each dentist with confirmed visits today gets one summary (how many, the first time, all
+   * times). Once per dentist and day, safe to run often. Run by `npm run jobs:run`.
+   */
+  async sendDaySummaries(options: { now?: Date } = {}): Promise<{ dentistId: string; count: number }[]> {
+    const now = options.now ?? this.now();
+    if (zonedParts(now, DEFAULT_TIME_ZONE).hour < DAY_SUMMARY_HOUR) return [];
+    const today = zonedDate(now, DEFAULT_TIME_ZONE);
+    const visits = await this.deps.appointments.confirmedBetween(zonedToUtc(today, 0, DEFAULT_TIME_ZONE), zonedToUtc(addDays(today, 1), 0, DEFAULT_TIME_ZONE));
+    const byDentist = new Map<string, typeof visits>();
+    for (const visit of visits) byDentist.set(visit.dentistId, [...(byDentist.get(visit.dentistId) ?? []), visit]);
+    const sent: { dentistId: string; count: number }[] = [];
+    for (const [dentistId, list] of byDentist) {
+      const times = list.map((visit) => clockAt(visit.startsAt.getTime(), visit.timezone));
+      const done = await this.deps.runInTransaction(async (tx) => {
+        if (!(await this.deps.appointments.claimDaySummary(dentistId, today, tx))) return false;
+        await this.notifyOne(dentistId, "DENTIST_DAY_SUMMARY", NOTIFICATION_LINKS.dentistAppointments, {
+          date: today,
+          count: list.length,
+          first: times[0] ?? "",
+          times: times.slice(0, 12).join(", ") + (times.length > 12 ? " …" : ""),
+        }, tx);
+        return true;
+      });
+      if (done) sent.push({ dentistId, count: list.length });
+    }
+    return sent;
+  }
+
+  /**
+   * From 10:00 (Greek time) the day after a completed visit, the patient is asked how it went, once, if they have not
+   * reviewed it yet; only for visits of the last 7 days (older ones are not chased). Run by `npm run jobs:run`.
+   */
+  async sendReviewInvites(options: { now?: Date } = {}): Promise<string[]> {
+    const now = options.now ?? this.now();
+    if (zonedParts(now, DEFAULT_TIME_ZONE).hour < REVIEW_INVITE_HOUR) return [];
+    const today = zonedDate(now, DEFAULT_TIME_ZONE);
+    // Visits that ended before today (Greek time), within the last 7 days.
+    const due = await this.deps.appointments.reviewInviteCandidates(new Date(now.getTime() - REVIEW_INVITE_DAYS * 86_400_000), zonedToUtc(today, 0, DEFAULT_TIME_ZONE));
+    const sent: string[] = [];
+    for (const visit of due) {
+      const done = await this.deps.runInTransaction(async (tx) => {
+        if (!(await this.deps.appointments.claimReviewInvite(visit.id, now, tx))) return false;
+        await this.notifyOne(visit.patientId, "REVIEW_INVITE", NOTIFICATION_LINKS.patientReviews, {
+          startsAt: visit.startsAt.toISOString(),
+          service: visit.service,
+          dentist: visit.dentist,
+          clinic: visit.clinic,
+        }, tx);
+        return true;
+      });
+      if (done) sent.push(visit.id);
+    }
+    return sent;
+  }
+
+  // ── Moving a visit ───────────────────────────────────────
+
+  /**
+   * The patient's free times to move a visit to: same dentist, address and service length, the visit's own time not
+   * counted as taken. `canReschedule` false (with `reason`) when it cannot be moved any more.
+   */
+  async rescheduleTimes(user: User, id: string, query: { from?: string; days: number }): Promise<Availability> {
+    const now = this.now();
+    const appointment = await this.deps.appointments.findById(id);
+    if (!appointment || appointment.patientId !== user.id) throw new AppointmentNotFoundError();
+    const blocker = appointment.rescheduleBlocker(now);
+    if (blocker) throw new RescheduleNotAllowedError(blocker);
+    const { profile, option } = await this.moveOption(appointment, now);
+    const timeZone = option.location.timezone;
+    const range = bookingRange(now);
+    const firstDate = zonedDate(new Date(range.earliest), timeZone);
+    const lastDate = zonedDate(new Date(range.latest), timeZone);
+    const first = query.from && query.from > firstDate ? query.from : firstDate;
+    const days = Math.max(0, Math.min(query.days, MAX_AVAILABILITY_DAYS, daysBetween(first, lastDate) + 1));
+    const dates = localDates(first, days);
+    const current = appointment.startsAt.getTime();
+    const slots = days ? (await this.slots(profile, option, dates, now, undefined, appointment.id)).filter((slot) => slot.startsAt !== current) : [];
+    return { timezone: timeZone, durationMinutes: option.service.durationMinutes, firstDate, lastDate, days: slotsByDate(slots, dates, timeZone) };
+  }
+
+  /**
+   * The patient moves a visit to another free time (same dentist, address and service; booking rules apply: 2 hours'
+   * notice, 8 weeks ahead), until 30 minutes before it and at most twice. The dentist is told; reminders start again.
+   */
+  async reschedule(user: User, id: string, input: { date: string; time: string }, meta: Partial<RequestMeta> = {}): Promise<AppointmentView> {
+    const now = this.now();
+    await this.deps.runInTransaction(async (tx) => {
+      const found = await this.deps.appointments.findById(id, tx);
+      if (!found || found.patientId !== user.id) throw new AppointmentNotFoundError();
+      await this.deps.appointments.lockUsers([found.dentistId, user.id], tx);
+      // Read again under the lock: another move or a cancellation may have come first.
+      const appointment = (await this.deps.appointments.findById(id, tx))!;
+      const blocker = appointment.rescheduleBlocker(now);
+      if (blocker) throw new RescheduleNotAllowedError(blocker);
+      const { profile, option } = await this.moveOption(appointment, now, tx);
+      const minutes = parseClock(input.time);
+      if (minutes === null) throw new SlotNotAvailableError();
+      const startsAt = zonedToUtc(input.date, minutes, option.location.timezone);
+      if (startsAt.getTime() === appointment.startsAt.getTime()) throw new RescheduleNotAllowedError("SAME_TIME");
+      const slot = (await this.slots(profile, option, [input.date], now, tx, appointment.id)).find((item) => item.startsAt === startsAt.getTime());
+      if (!slot) throw new SlotNotAvailableError();
+      const endsAt = new Date(startsAt.getTime() + appointment.toSnapshot().durationMinutes * 60_000);
+      if (await this.deps.appointments.patientBusy(user.id, startsAt, endsAt, tx, appointment.id)) throw new PatientBusyError();
+      const previous = appointment.startsAt;
+      appointment.reschedule(startsAt, slot.rentalId, now);
+      await this.deps.appointments.saveMove(appointment, tx);
+      await this.audit(AUDIT_ACTIONS.appointmentRescheduled, user.id, id, meta, { from: previous.toISOString(), to: startsAt.toISOString(), count: appointment.toSnapshot().rescheduleCount }, tx);
+      const p = appointment.toSnapshot();
+      await this.notifyOne(p.dentistId, "APPOINTMENT_RESCHEDULED", NOTIFICATION_LINKS.dentistAppointments, {
+        startsAt: p.startsAt.toISOString(),
+        previousStartsAt: previous.toISOString(),
+        service: p.serviceCode ?? p.serviceName ?? "",
+        patient: patientName(user),
+      }, tx);
+    });
+    return (await this.deps.appointments.findView(id))!;
+  }
+
+  /** The visit's address at the dentist's listing, with its frozen service length (the service may have changed since). */
+  private async moveOption(appointment: Appointment, now: Date, db?: DbClient): Promise<{ profile: DirectoryProfile; option: BookingOption }> {
+    const p = appointment.toSnapshot();
+    const profile = await this.deps.listedDentist(p.dentistId, now, db);
+    if (!profile) throw new BookingOptionNotFoundError("DENTIST");
+    const location = profile.locations.find((item) => item.id === p.locationId);
+    if (!location) throw new BookingOptionNotFoundError("LOCATION");
+    const service: DirectoryService = {
+      id: "", locationId: p.locationId, code: p.serviceCode as DirectoryService["code"], customName: p.serviceName,
+      durationMinutes: p.durationMinutes, priceFromMinor: p.priceFromMinor, priceVisibility: "PUBLIC", position: 0,
+    };
+    return { profile, option: { location, service } };
+  }
+
   /** For practices: upcoming visits block hiding or deleting an address; past ones block deleting it (history). */
   async locationBlockers(locationId: string, db: DbClient, purpose: "DEACTIVATE" | "DELETE"): Promise<("APPOINTMENTS" | "APPOINTMENT_HISTORY")[]> {
     if ((await this.deps.appointments.countUpcomingAt(locationId, this.now(), db)) > 0) return ["APPOINTMENTS"];
@@ -307,6 +452,85 @@ export class AppointmentsService {
   countForRentals(rentalIds: string[], db?: DbClient): Promise<Map<string, number>> {
     return this.deps.appointments.countUpcomingByRental(rentalIds, this.now(), db);
   }
+
+  // ── The patient's phone ──────────────────────────────────
+
+  /** The patient's own mobile phone for appointments (null if not given yet). */
+  async myPhone(user: User): Promise<string | null> {
+    if (user.accountType !== "PATIENT") throw new PatientsOnlyError();
+    return this.deps.appointments.findPhone(user.id);
+  }
+
+  /** The patient changes their mobile phone; the dentists of their visits see the new one. */
+  async setMyPhone(user: User, phone: string, meta: Partial<RequestMeta> = {}): Promise<string> {
+    if (user.accountType !== "PATIENT") throw new PatientsOnlyError();
+    const normalized = normalizePhone(phone);
+    if (!normalized) throw new PhoneInvalidError();
+    await this.deps.runInTransaction(async (tx) => {
+      await this.deps.appointments.savePhone(user.id, normalized, tx);
+      await this.audit(AUDIT_ACTIONS.patientPhoneChanged, user.id, user.id, meta, {}, tx, "user");
+    });
+    return normalized;
+  }
+
+  // ── Staff ────────────────────────────────────────────────
+
+  /** Staff (users.read): a person's visits as patient or as dentist, with counts of how they went. */
+  async listForStaff(actor: User, userId: string, side: AppointmentSide, scope: AppointmentScope, page: PageRequest): Promise<{ items: AppointmentView[]; meta: PageMeta; history: AppointmentHistory }> {
+    assertHasPermission(actor, "users.read");
+    const now = this.now();
+    const who = side === "patient" ? { patientId: userId } : { dentistId: userId };
+    const { items, total } = await this.deps.appointments.list({ ...who, scope, now, ...toSkipTake(page) });
+    const history = await this.deps.appointments.history(userId, side, now);
+    return { items, meta: buildPageMeta(page, total), history };
+  }
+
+  /** Staff (users.read): any one visit. */
+  async getForStaff(actor: User, id: string): Promise<AppointmentView> {
+    assertHasPermission(actor, "users.read");
+    const view = await this.deps.appointments.findView(id);
+    if (!view) throw new AppointmentNotFoundError();
+    return view;
+  }
+
+  /**
+   * Staff (support.manage) cancel a visit until its start, always with a reason; both sides are told and it never
+   * counts as a late cancellation against either of them.
+   */
+  async cancelByStaff(actor: User, id: string, reason: string, meta: Partial<RequestMeta> = {}): Promise<AppointmentView> {
+    assertHasPermission(actor, "support.manage");
+    const now = this.now();
+    const text = reason.trim();
+    if (!text) throw new AppointmentReasonRequiredError();
+    await this.deps.runInTransaction(async (tx) => {
+      const appointment = await this.deps.appointments.findById(id, tx);
+      if (!appointment) throw new AppointmentNotFoundError();
+      appointment.cancel("STAFF", actor.id, now, text);
+      await this.deps.appointments.save(appointment, tx);
+      await this.audit(AUDIT_ACTIONS.appointmentCancelled, actor.id, id, meta, { by: "STAFF" }, tx);
+      await this.notifyCancelled(appointment, "STAFF", text, null, tx);
+    });
+    return (await this.deps.appointments.findView(id))!;
+  }
+
+  /**
+   * For identity: an account that can no longer be used (suspended, closing, closed) loses its upcoming visits, as
+   * patient and as dentist. Only the other side is told, with no reason given (the account's status stays private).
+   */
+  readonly cancelForDeactivatedAccount: AccountDeactivatedHandler = async (user, context, tx) => {
+    const now = this.now();
+    const visits = await this.deps.appointments.upcomingForUser(user.id, now, tx);
+    for (const appointment of visits) {
+      appointment.cancel("STAFF", context.actorId, now, null);
+      await this.deps.appointments.save(appointment, tx);
+      await this.audit(AUDIT_ACTIONS.appointmentCancelled, context.actorId, appointment.id, {}, { by: "STAFF", cause: "ACCOUNT_INACTIVE", userId: user.id }, tx);
+      const p = appointment.toSnapshot();
+      const data: NotificationData = { startsAt: p.startsAt.toISOString(), service: p.serviceCode ?? p.serviceName ?? "", by: "STAFF", reason: null, cause: "ACCOUNT_INACTIVE" };
+      const patientLeft = p.patientId === user.id;
+      await this.notifyOne(patientLeft ? p.dentistId : p.patientId, "APPOINTMENT_CANCELLED", patientLeft ? NOTIFICATION_LINKS.dentistAppointments : NOTIFICATION_LINKS.patientAppointments, data, tx);
+    }
+    return { appointmentsCancelled: visits.length };
+  };
 
   // ── Reminders ────────────────────────────────────────────
 
@@ -426,8 +650,8 @@ export class AppointmentsService {
     return { location, service };
   }
 
-  /** Free starts on these local dates: the dentist's working windows there minus every confirmed visit of theirs. */
-  private async slots(profile: DirectoryProfile, option: BookingOption, dates: string[], now: Date, db?: DbClient): Promise<FreeSlot[]> {
+  /** Free starts on these local dates: the dentist's working windows there minus every confirmed visit of theirs (but `exceptId`). */
+  private async slots(profile: DirectoryProfile, option: BookingOption, dates: string[], now: Date, db?: DbClient, exceptId?: string): Promise<FreeSlot[]> {
     const timeZone = option.location.timezone;
     const span = datesSpan(dates[0]!, dates.length, timeZone);
     const windows = (option.location.kind === "OWN" ? ownWindows(profile.hours.get(option.location.id) ?? [], dates, timeZone) : rentedWindows(option.location.blocks))
@@ -437,7 +661,7 @@ export class AppointmentsService {
     const until = new Date(span.until.getTime() + 86_400_000);
     // Taken: every confirmed visit of the dentist anywhere, and their time off here or at all addresses.
     // One after the other: inside a booking's transaction both use the same connection.
-    const visits = await this.deps.appointments.busy(profile.id, span.from, until, db);
+    const visits = await this.deps.appointments.busy(profile.id, span.from, until, db, exceptId);
     const timeOff = await this.deps.appointments.timeOffAt(profile.id, option.location.id, span.from, until, db);
     return freeSlots(windows, [...visits, ...timeOff], option.service.durationMinutes, bookingRange(now)).filter((slot) => slot.startsAt < span.until.getTime());
   }
@@ -478,6 +702,11 @@ function cardService(services: readonly DirectoryService[], searched?: string): 
 }
 
 const HOUR = 3_600_000;
+/** The dentist's morning summary goes out from this hour (Greek time). */
+export const DAY_SUMMARY_HOUR = 7;
+/** The review invitation goes out from this hour the day after the visit, for visits of the last 7 days. */
+export const REVIEW_INVITE_HOUR = 10;
+export const REVIEW_INVITE_DAYS = 7;
 /** How many hours before the start each reminder goes out. */
 export const REMINDER_HOURS: Record<ReminderKind, number> = { DAY: 24, HOURS: 2 };
 
