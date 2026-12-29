@@ -15,6 +15,8 @@ export interface GeocodeAddress {
 export interface GeocodePoint {
   latitude: number;
   longitude: number;
+  /** The area's name in Greek as the map service knows it (29 Dec 2026), when it says. */
+  area?: string | null;
 }
 
 export interface Geocoder {
@@ -43,6 +45,22 @@ export function pointFromNominatim(body: unknown): GeocodePoint | null {
   return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
 }
 
+/**
+ * The area of the first result in Greek (the lookup asks for Greek names): city, town, village or suburb, without
+ * "Δήμος". Null when the answer has none or it is not in Greek letters.
+ */
+export function areaFromNominatim(body: unknown): string | null {
+  if (!Array.isArray(body) || !body.length) return null;
+  const address = (body[0] as { address?: Record<string, unknown> }).address ?? {};
+  for (const key of ["city", "town", "village", "suburb", "municipality"]) {
+    const value = address[key];
+    if (typeof value !== "string") continue;
+    const name = value.replace(/^(Δήμος|Δημοτική Ενότητα|Δημοτική Κοινότητα)\s+/u, "").trim();
+    if (name.length >= 2 && /[\u0370-\u03ff\u1f00-\u1fff]/.test(name)) return name;
+  }
+  return null;
+}
+
 /** OpenStreetMap's Nominatim (https://nominatim.org). Tries the full address, then free text, then the postal code. */
 export class NominatimGeocoder implements Geocoder {
   private nextRequestAt = 0;
@@ -58,14 +76,16 @@ export class NominatimGeocoder implements Geocoder {
 
   private async search(params: Record<string, string>): Promise<GeocodePoint | null> {
     await this.throttle();
-    const query = new URLSearchParams({ format: "jsonv2", limit: "1", "accept-language": "el", ...params });
+    const query = new URLSearchParams({ format: "jsonv2", limit: "1", addressdetails: "1", "accept-language": "el", ...params });
     const fetcher = this.options.fetch ?? (fetch as unknown as FetchLike);
     const response = await fetcher(`${this.options.baseUrl.replace(/\/$/, "")}/search?${query}`, {
       headers: { "User-Agent": this.options.userAgent, Accept: "application/json" },
       signal: AbortSignal.timeout(this.options.timeoutMs ?? 5000),
     });
     if (!response.ok) throw new Error(`Geocoder answered ${response.status}`);
-    return pointFromNominatim(await response.json());
+    const body = await response.json();
+    const point = pointFromNominatim(body);
+    return point ? { ...point, area: areaFromNominatim(body) } : null;
   }
 
   async locate(address: GeocodeAddress): Promise<GeocodePoint | null> {

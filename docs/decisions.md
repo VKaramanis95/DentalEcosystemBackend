@@ -193,3 +193,22 @@ erasure live in composition because they touch every module's tables.
 Every scheduled job is also an endpoint (`/api/v1/jobs/run` for all, `/api/v1/jobs/{job}` for one), protected by
 `CRON_SECRET` as a Bearer token, so the platform can run on hosts without cron (Vercel Cron, external schedulers).
 `npm run jobs:run` stays for servers with cron and runs the same code (`src/composition/jobs/`). See docs/jobs.md.
+
+## 2026-12-29 — Names and texts on the English website
+
+Like Doctoranytime, texts people write (biography, service names, reviews, reasons) stay in the language they were
+written in; nothing is machine-translated. Two additions: a dentist may write an optional English biography
+(`biographyEn`) and English names for custom services (`customNameEn`), which the English website shows instead; and
+the website marks Greek text with `lang="el"` so the visitor's browser offers to translate it.
+
+Names are not translated but written in Latin characters by ELOT 743, the standard of Greek passports
+(`src/platform/text/latin.ts`; the website has a copy in `src/lib/i18n/latin.ts`). People may choose their own form:
+patients (`users.nameLatin`, in "My profile"), dentists (`dentist_profiles.displayNameLatin`) and clinic owners
+(`organizations.publicNameLatin`); empty means automatic. Responses give the name as the English website shows it in
+`...Latin` fields; "Find a dentist" finds names typed in Latin characters too. Latin text is never turned into Greek.
+Emails are still sent in Greek; sending them in each user's language needs the language stored per user (later).
+Addresses follow the same rule: the website shows street and area in Latin characters on the English website.
+The area (`municipality`) must be written in Greek letters (400 otherwise), so the Greek website shows it in Greek;
+the address lookup returns the map's Greek name for the area (`municipality` in `POST /locations/locate`) for the form
+to offer. Writing the same address in other letters or accents ("Chaidari" → "Χαϊδάρι") is not an address change:
+no new premises review and the map point stays.

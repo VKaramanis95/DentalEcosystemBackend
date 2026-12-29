@@ -1,3 +1,4 @@
+import { sameInLatin } from "@/platform/text/latin";
 import {
   LocationNotPendingError,
   LocationPinInvalidError,
@@ -221,15 +222,16 @@ export class Location {
   /**
    * The owner edits the location. Returns true when the change sends it back to the premises review:
    * any address change, more chairs than before, or any edit of a rejected location (a resubmission).
+   * Writing the same address in other letters ("Chaidari" → "Χαϊδάρι", accents) is not a change (29 Dec 2026).
    */
   edit(input: LocationInput, now: Date): boolean {
     if (input.pin && !isInsideGreece(input.pin)) throw new LocationPinInvalidError();
     const next = normalizeLocationInput(input);
     const addressChanged =
-      next.addressLine1 !== this.props.addressLine1 ||
-      next.addressLine2 !== this.props.addressLine2 ||
+      !sameInLatin(next.addressLine1, this.props.addressLine1) ||
+      !sameInLatin(next.addressLine2, this.props.addressLine2) ||
       next.postalCode !== this.props.postalCode ||
-      next.municipality !== this.props.municipality;
+      !sameInLatin(next.municipality, this.props.municipality);
     const moreChairs = next.chairCount > this.props.chairCount;
     const wasRejected = this.props.reviewState === "REJECTED";
     Object.assign(this.props, next);

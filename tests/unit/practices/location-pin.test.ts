@@ -123,7 +123,7 @@ describe("PracticesService map point", () => {
   });
 
   it("finds a typed address before saving it (verified dentists), or says it was not found", async () => {
-    expect(await service.locateAddress(owner, { addressLine1: " Κηφισίας  10 ", postalCode: "151 25", municipality: "Μαρούσι" })).toEqual(MAROUSI);
+    expect(await service.locateAddress(owner, { addressLine1: " Κηφισίας  10 ", postalCode: "151 25", municipality: "Μαρούσι" })).toEqual({ ...MAROUSI, municipality: null });
     expect(geocoder.calls.at(-1)).toMatchObject({ addressLine1: "Κηφισίας 10", postalCode: "15125", countryCode: "GR" });
     await expect(service.locateAddress(buildUser({ accountType: "PATIENT" }), { addressLine1: "x", postalCode: "15125", municipality: "y" })).rejects.toMatchObject({ code: "PROFESSIONAL_NOT_VERIFIED" });
     geocoder.answer = { latitude: 40.71, longitude: -74.0 };

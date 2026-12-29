@@ -61,8 +61,8 @@ describe("directory model", () => {
 
   it("lists each service once on the card, and the services of one address with prices", () => {
     const services = [service({ position: 0 }), service({ locationId: "B", position: 0 }), service({ code: null, customName: "Όψεις πορσελάνης", position: 1 })];
-    expect(serviceNames(services)).toEqual([{ code: "CLEANING", customName: null }, { code: null, customName: "Όψεις πορσελάνης" }]);
-    expect(servicesAt(services, "B", false)).toEqual([{ id: "s1", code: "CLEANING", customName: null, durationMinutes: 45, price: { access: "VISIBLE", priceFromMinor: 4000 } }]);
+    expect(serviceNames(services)).toEqual([{ code: "CLEANING", customName: null, customNameEn: null }, { code: null, customName: "Όψεις πορσελάνης", customNameEn: null }]);
+    expect(servicesAt(services, "B", false)).toEqual([{ id: "s1", code: "CLEANING", customName: null, customNameEn: null, durationMinutes: 45, price: { access: "VISIBLE", priceFromMinor: 4000 } }]);
   });
 });
 

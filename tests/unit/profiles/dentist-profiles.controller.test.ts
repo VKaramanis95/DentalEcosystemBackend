@@ -30,7 +30,7 @@ describe("dentist-profiles.controller", () => {
     expect(requireAuth).toHaveBeenCalledWith(expect.anything(), { allowLimitedAccess: true });
     expect(result.body).toEqual({
       data: {
-        profile: { displayName: "Dr. A", city: "Athens", specialty: "GENERAL", phone: null, languages: ["el"], biography: "", complete: false, updatedAt: UPDATED.toISOString() },
+        profile: { displayName: "Dr. A", city: "Athens", specialty: "GENERAL", phone: null, languages: ["el"], biography: "", displayNameLatin: null, displayNameLatinShown: "Dr. A", biographyEn: "", complete: false, updatedAt: UPDATED.toISOString() },
         suggestedDisplayName: "Dr. A",
         professionallyVerified: false,
       },
@@ -46,7 +46,7 @@ describe("dentist-profiles.controller", () => {
     service.saveMine.mockResolvedValue(profile);
     const { res, result } = fakeResponse();
     await controller.saveMyDentistProfile(fakeRequest({ body: { displayName: " Dr. A ", city: "Athens", specialty: "GENERAL" } }), res, testContext);
-    expect(service.saveMine).toHaveBeenCalledWith(dentist, { displayName: "Dr. A", city: "Athens", specialty: "GENERAL", languages: [], biography: "" }, expect.anything());
+    expect(service.saveMine).toHaveBeenCalledWith(dentist, { displayName: "Dr. A", city: "Athens", specialty: "GENERAL", languages: [], biography: "", biographyEn: "" }, expect.anything());
     expect(result.status).toBe(200);
   });
 });

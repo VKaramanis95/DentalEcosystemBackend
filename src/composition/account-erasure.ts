@@ -40,6 +40,7 @@ export async function eraseClosedAccounts(options: { now?: Date } = {}): Promise
             name: ERASED_NAME,
             firstName: null,
             lastName: null,
+            nameLatin: null,
             email: `erased-${id}@erased.invalid`,
             emailVerified: false,
             image: null,

@@ -29,6 +29,8 @@ export interface AppointmentProps {
   rentalId: string | null;
   serviceCode: string | null;
   serviceName: string | null;
+  /** English name of a custom service at booking time, when the dentist gave one (29 Dec 2026). */
+  serviceNameEn?: string | null;
   durationMinutes: number;
   priceFromMinor: number | null;
   currency: string;

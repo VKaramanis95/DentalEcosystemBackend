@@ -16,6 +16,7 @@ export interface OrganizationRecord {
   id: string;
   kind: "CLINIC";
   publicName: string;
+  publicNameLatin?: string | null;
   legalName: string | null;
   /** Users with an ACTIVE OWNER membership. */
   ownerIds: string[];
@@ -44,11 +45,11 @@ export interface LocationReviewItem extends LocationWithOrganization {
 export interface PracticesRepository {
   /** Creates the clinic, the creator's OWNER membership, the first address and the owner's practice link. */
   createClinic(
-    input: { publicName: string; legalName: string | null; location: NewLocationValues; ownerId: string; now: Date },
+    input: { publicName: string; publicNameLatin?: string | null; legalName: string | null; location: NewLocationValues; ownerId: string; now: Date },
     db?: DbClient,
   ): Promise<{ organization: OrganizationRecord; location: Location }>;
   findOrganization(id: string, db?: DbClient): Promise<OrganizationRecord | null>;
-  updateOrganization(id: string, names: { publicName: string; legalName: string | null }, db?: DbClient): Promise<OrganizationRecord>;
+  updateOrganization(id: string, names: { publicName: string; publicNameLatin?: string | null; legalName: string | null }, db?: DbClient): Promise<OrganizationRecord>;
   /** Adds another address to the clinic and the acting owner's practice link to it. */
   addLocation(organizationId: string, values: NewLocationValues, ownerId: string, now: Date, db?: DbClient): Promise<Location>;
   findLocation(id: string, db?: DbClient): Promise<Location | null>;
@@ -113,7 +114,7 @@ const LINK_SELECT = {
   updatedAt: true,
 } as const;
 
-const ORG_SUMMARY_SELECT = { id: true, publicName: true, legalName: true } as const;
+const ORG_SUMMARY_SELECT = { id: true, publicName: true, publicNameLatin: true, legalName: true } as const;
 const PERSON_SELECT = { id: true, firstName: true, lastName: true, name: true, email: true } as const;
 
 type LocationRow = Omit<LocationProps, "reviewState" | "pinSource"> & { reviewState: string; pinSource: string | null };
@@ -132,6 +133,7 @@ const ORGANIZATION_SELECT = {
   id: true,
   kind: true,
   publicName: true,
+  publicNameLatin: true,
   legalName: true,
   createdAt: true,
   updatedAt: true,
@@ -142,6 +144,7 @@ type OrganizationRow = {
   id: string;
   kind: string;
   publicName: string;
+  publicNameLatin: string | null;
   legalName: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -156,13 +159,14 @@ const toOrganization = ({ memberships, kind, ...row }: OrganizationRow): Organiz
 
 export class PrismaPracticesRepository implements PracticesRepository {
   async createClinic(
-    input: { publicName: string; legalName: string | null; location: NewLocationValues; ownerId: string; now: Date },
+    input: { publicName: string; publicNameLatin?: string | null; legalName: string | null; location: NewLocationValues; ownerId: string; now: Date },
     db: DbClient = prisma,
   ): Promise<{ organization: OrganizationRecord; location: Location }> {
     const organization = await db.organization.create({
       data: {
         kind: "CLINIC",
         publicName: input.publicName,
+        publicNameLatin: input.publicNameLatin ?? null,
         legalName: input.legalName,
         createdById: input.ownerId,
         memberships: { create: { userId: input.ownerId, role: "OWNER", status: "ACTIVE" } },
@@ -178,7 +182,7 @@ export class PrismaPracticesRepository implements PracticesRepository {
     return row ? toOrganization(row) : null;
   }
 
-  async updateOrganization(id: string, names: { publicName: string; legalName: string | null }, db: DbClient = prisma): Promise<OrganizationRecord> {
+  async updateOrganization(id: string, names: { publicName: string; publicNameLatin?: string | null; legalName: string | null }, db: DbClient = prisma): Promise<OrganizationRecord> {
     return toOrganization(await db.organization.update({ where: { id }, data: names, select: ORGANIZATION_SELECT }));
   }
 

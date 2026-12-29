@@ -16,13 +16,13 @@ export async function buildDataExport(userId: string) {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: {
-      id: true, email: true, name: true, firstName: true, lastName: true, accountType: true, status: true,
+      id: true, email: true, name: true, firstName: true, lastName: true, nameLatin: true, accountType: true, status: true,
       verificationStatus: true, emailVerified: true, createdAt: true, lastLoginAt: true, closureRequestedAt: true,
     },
   });
   const [username, profile, licences, phone, favourites, asPatient, asDentist, reviewsWritten, reviewsReceived, rentals, practices, timeOff, notifications, activity] = await Promise.all([
     prisma.publicUsername.findUnique({ where: { userId }, select: { username: true, approvedUsername: true, state: true, submittedAt: true } }),
-    prisma.dentistProfile.findUnique({ where: { userId }, select: { displayName: true, city: true, specialty: true, phone: true, languages: true, biography: true, createdAt: true } }),
+    prisma.dentistProfile.findUnique({ where: { userId }, select: { displayName: true, displayNameLatin: true, city: true, specialty: true, phone: true, languages: true, biography: true, biographyEn: true, createdAt: true } }),
     prisma.professionalLicence.findMany({ where: { userId }, select: { registrationNumber: true, issuingBody: true, country: true, status: true, submittedAt: true, reviewedAt: true, rejectionReason: true }, orderBy: { submittedAt: "asc" } }),
     prisma.patientContact.findUnique({ where: { userId }, select: { phone: true, updatedAt: true } }),
     prisma.favoriteDentist.findMany({ where: { patientId: userId }, select: { createdAt: true, dentist: { select: { name: true, dentistProfile: { select: { displayName: true } } } } } }),
@@ -54,7 +54,7 @@ export async function buildDataExport(userId: string) {
     }),
     prisma.organization.findMany({
       where: { memberships: { some: { userId } } },
-      select: { publicName: true, createdAt: true, locations: { select: { addressLine1: true, addressLine2: true, postalCode: true, municipality: true, active: true, reviewState: true } } },
+      select: { publicName: true, publicNameLatin: true, createdAt: true, locations: { select: { addressLine1: true, addressLine2: true, postalCode: true, municipality: true, active: true, reviewState: true } } },
     }),
     prisma.dentistTimeOff.findMany({ where: { dentistId: userId }, select: { startsAt: true, endsAt: true, note: true, createdAt: true } }),
     prisma.notification.findMany({ where: { userId }, orderBy: { createdAt: "asc" }, select: { type: true, data: true, createdAt: true, readAt: true } }),

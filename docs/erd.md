@@ -30,6 +30,7 @@ erDiagram
     string name "First Last (built from the two fields)"
     string firstName
     string lastName
+    string nameLatin "optional, English website"
     boolean emailVerified
     AccountType accountType "PATIENT | DENTIST | DENTAL_TECHNICIAN | DENTAL_SERVICES | DENTAL_BUSINESS | null (staff)"
     UserStatus status "PENDING | ACTIVE | RESTRICTED | SUSPENDED | CLOSURE_PENDING | CLOSED | ANONYMIZED"
@@ -43,6 +44,7 @@ erDiagram
     string id PK
     OrganizationKind kind "CLINIC"
     string publicName
+    string publicNameLatin "optional"
     string legalName "private"
   }
   OrganizationMembership {
@@ -112,11 +114,13 @@ erDiagram
   DentistProfile {
     string userId PK "and FK to User"
     string displayName
+    string displayNameLatin "optional"
     string city
     DentalSpecialty specialty
     string phone "optional"
     string_array languages "ISO 639-1"
     string biography
+    string biographyEn "optional"
   }
   ProfessionalLicence {
     string id PK

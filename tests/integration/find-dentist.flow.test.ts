@@ -108,6 +108,14 @@ describe("find a dentist flow", () => {
     expect(await ids({ service: "IMPLANT", area: "Μαρούσι" })).toEqual([maria.id]);
     expect(await ids({ language: "en", area: "Μαρούσι" })).toEqual([maria.id]);
     expect(await ids({ q: "ΠΑΠΑΔΟΠΟΥΛΟΥ" })).toEqual([maria.id]);
+
+    // English website (29 Dec 2026): names in Latin characters, found by Latin search too; the dentist's own form wins.
+    expect(card).toMatchObject({ displayNameLatin: "Maria Papadopoulou", aboutEn: "", locations: [{ clinicNameLatin: "Maria Papadopoulou Clinic" }] });
+    expect(await ids({ q: "papadopoulou" })).toEqual([maria.id]);
+    await prisma.dentistProfile.update({ where: { userId: maria.id }, data: { displayNameLatin: "Dr. Mary Papadopoulou", biographyEn: "Orthodontist in Marousi." } });
+    expect(await ids({ q: "mary" })).toEqual([maria.id]);
+    const english = (await call(searchDentists, { q: "mary" })).body.data.items[0];
+    expect(english).toMatchObject({ displayNameLatin: "Dr. Mary Papadopoulou", aboutEn: "Orthodontist in Marousi." });
     expect((await call(searchDentists, { service: "IMPLANT", area: "Μαρούσι" })).body.data.items[0].featuredService).toMatchObject({ code: "IMPLANT", price: { access: "SIGN_IN" } });
 
     // Profile: by link or id; prices per visibility; 404 for anyone not listed.

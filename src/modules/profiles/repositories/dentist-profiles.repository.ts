@@ -17,6 +17,8 @@ const SELECT = {
   phone: true,
   languages: true,
   biography: true,
+  displayNameLatin: true,
+  biographyEn: true,
   createdAt: true,
   updatedAt: true,
 } as const;

@@ -1,4 +1,5 @@
 import { prisma } from "@/platform/database/db";
+import { latinName, toLatin } from "@/platform/text/latin";
 import type { DbClient } from "@/platform/database/transaction";
 import { Review, publicAuthor, type ReviewProps, type ReviewTextState } from "../models/review.model";
 
@@ -6,8 +7,10 @@ import { Review, publicAuthor, type ReviewProps, type ReviewTextState } from "..
 export interface ReviewView {
   review: Review;
   author: string;
-  dentist: { id: string; displayName: string };
-  visit: { startsAt: Date; timezone: string; serviceCode: string | null; serviceName: string | null; clinicName: string };
+  /** The author's short name on the English website (from the Latin name the patient chose, or made from `author`). */
+  authorLatin: string;
+  dentist: { id: string; displayName: string; displayNameLatin: string };
+  visit: { startsAt: Date; timezone: string; serviceCode: string | null; serviceName: string | null; serviceNameEn: string | null; clinicName: string; clinicNameLatin: string };
 }
 
 export interface RatingSummary {
@@ -43,32 +46,40 @@ const SELECT = {
 
 const VIEW_SELECT = {
   ...SELECT,
-  patient: { select: { name: true, firstName: true, lastName: true } },
-  dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true } } } },
-  appointment: { select: { startsAt: true, timezone: true, serviceCode: true, serviceName: true, location: { select: { organization: { select: { publicName: true } } } } } },
+  patient: { select: { name: true, nameLatin: true, firstName: true, lastName: true } },
+  dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true, displayNameLatin: true } } } },
+  appointment: { select: { startsAt: true, timezone: true, serviceCode: true, serviceName: true, serviceNameEn: true, location: { select: { organization: { select: { publicName: true, publicNameLatin: true } } } } } },
 } as const;
 
 type Row = ReviewProps;
 type ViewRow = Row & {
-  patient: { name: string; firstName: string | null; lastName: string | null };
-  dentist: { id: string; name: string; dentistProfile: { displayName: string } | null };
-  appointment: { startsAt: Date; timezone: string; serviceCode: string | null; serviceName: string | null; location: { organization: { publicName: string } } };
+  patient: { name: string; nameLatin: string | null; firstName: string | null; lastName: string | null };
+  dentist: { id: string; name: string; dentistProfile: { displayName: string; displayNameLatin: string | null } | null };
+  appointment: { startsAt: Date; timezone: string; serviceCode: string | null; serviceName: string | null; serviceNameEn: string | null; location: { organization: { publicName: string; publicNameLatin: string | null } } };
 };
 
 const toReview = (row: Row) => Review.fromProps({ ...row, commentState: row.commentState as ReviewTextState, replyState: row.replyState as ReviewTextState });
 
-const toView = (row: ViewRow): ReviewView => ({
-  review: toReview(row),
-  author: publicAuthor(row.patient.firstName, row.patient.lastName, row.patient.name),
-  dentist: { id: row.dentist.id, displayName: row.dentist.dentistProfile?.displayName ?? row.dentist.name },
-  visit: {
-    startsAt: row.appointment.startsAt,
-    timezone: row.appointment.timezone,
-    serviceCode: row.appointment.serviceCode,
-    serviceName: row.appointment.serviceName,
-    clinicName: row.appointment.location.organization.publicName,
-  },
-});
+const toView = (row: ViewRow): ReviewView => {
+  const author = publicAuthor(row.patient.firstName, row.patient.lastName, row.patient.name);
+  const dentistName = row.dentist.dentistProfile?.displayName ?? row.dentist.name;
+  const organization = row.appointment.location.organization;
+  return {
+    review: toReview(row),
+    author,
+    authorLatin: row.patient.nameLatin ? publicAuthor(null, null, row.patient.nameLatin) : toLatin(author),
+    dentist: { id: row.dentist.id, displayName: dentistName, displayNameLatin: latinName(dentistName, row.dentist.dentistProfile?.displayNameLatin) },
+    visit: {
+      startsAt: row.appointment.startsAt,
+      timezone: row.appointment.timezone,
+      serviceCode: row.appointment.serviceCode,
+      serviceName: row.appointment.serviceName,
+      serviceNameEn: row.appointment.serviceNameEn,
+      clinicName: organization.publicName,
+      clinicNameLatin: latinName(organization.publicName, organization.publicNameLatin),
+    },
+  };
+};
 
 const MODERATION_WHERE: Record<ModerationFilter, object> = {
   TO_CHECK: { OR: [{ commentState: "PENDING" as const }, { replyState: "PENDING" as const }] },

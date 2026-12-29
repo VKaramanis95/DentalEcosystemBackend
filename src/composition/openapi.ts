@@ -53,7 +53,7 @@ import {
 import { NotificationResponse, UnreadCountResponse, NOTIFICATION_TYPE_NAMES } from "@/modules/notifications";
 import { AppointmentResponse, AvailabilityResponse, BookAppointmentRequest, CancelAppointmentRequest, NextTimesResponse, TimeOffRequest, TimeOffResponse, CreateReviewRequest, ReplyReviewRequest, ModerateReviewRequest, HideReviewRequest, ReviewResponse, PublicReviewResponse, RatingSummaryResponse, StaffCancelRequest, StaffAppointmentResponse, AppointmentHistoryResponse, PhoneRequest, PhoneResponse, RescheduleRequest } from "@/modules/appointments";
 import { AreasResponse, DentistCardResponse, MapPinResponse, PublicDentistResponse } from "@/modules/directory";
-import { LocateAddressRequest, MapPointResponse, SetPinRequest } from "@/modules/practices";
+import { LocateAddressRequest, LocatedAddressResponse, MapPointResponse, SetPinRequest } from "@/modules/practices";
 import { MyUsernameResponse, UsernameRequest, UsernameResponse } from "@/modules/identity";
 import { CloseMyAccountRequest, MeResponse, UpdateMyNameRequest } from "@/modules/identity";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/pagination";
@@ -297,7 +297,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     patch: {
       tags: ["My account"],
       summary: "Change my name (patient)",
-      description: "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence.",
+      description: "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence. Optional `nameLatin`: the name in Latin characters for the English website (no Greek letters); left out = unchanged, empty = made from the Greek name by ELOT 743.",
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateMyNameRequest" }) },
       responses: { "200": { description: "The signed-in user", content: json(dataOf({ $ref: "#/components/schemas/Me" })) }, ...errors(400, 401, 403) },
@@ -461,7 +461,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     put: {
       tags: ["My account"],
       summary: "Save my dentist profile",
-      description: "Sends the whole profile each time; the first save creates it. `phone` empty or null removes it; `languages` are ISO 639-1 codes from the list.",
+      description: "Sends the whole profile each time; the first save creates it. `phone` empty or null removes it; `languages` are ISO 639-1 codes from the list. `displayNameLatin` (no Greek letters) and `biographyEn` are optional: empty = the English website shows the name in Latin characters made by ELOT 743, and the Greek biography.",
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/DentistProfileRequest" }) },
       responses: { "200": { description: "The saved profile", content: json(dataOf({ $ref: "#/components/schemas/DentistProfile" })) }, ...errors(400, 401, 403) },
@@ -490,7 +490,7 @@ export const V1_PATHS: Record<string, JsonObject> = {
     patch: {
       tags: ["Practices"],
       summary: "Rename my clinic",
-      description: "Owner only. Changing the names does not send the addresses back to review.",
+      description: "Owner only. Changing the names does not send the addresses back to review. `publicNameLatin`: the name on the English website (left out = unchanged, empty = made from publicName).",
       security: signedIn,
       parameters: [idParam("Clinic id (UUID)")],
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/ClinicNamesRequest" }) },
@@ -559,10 +559,10 @@ export const V1_PATHS: Record<string, JsonObject> = {
     post: {
       tags: ["Practices"],
       summary: "Find a typed address on the map",
-      description: "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
+      description: "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). `municipality`: the area's Greek name as the map knows it (null if unknown), for the form to suggest. 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/LocateAddressRequest" }) },
-      responses: { "200": { description: "The point", content: json(dataOf({ $ref: "#/components/schemas/MapPoint" })) }, "422": { description: "Not found on the map", content: json({ $ref: "#/components/schemas/Error" }) }, ...errors(400, 401, 403) },
+      responses: { "200": { description: "The point", content: json(dataOf({ $ref: "#/components/schemas/LocatedAddress" })) }, "422": { description: "Not found on the map", content: json({ $ref: "#/components/schemas/Error" }) }, ...errors(400, 401, 403) },
     },
   },
   "/api/v1/locations/{id}/pin": {
@@ -1603,6 +1603,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         SetPinRequest: schema(SetPinRequest),
         LocateAddressRequest: schema(LocateAddressRequest),
         MapPoint: schema(MapPointResponse),
+        LocatedAddress: schema(LocatedAddressResponse),
         DentistCard: schema(DentistCardResponse),
         FavoriteIds: { type: "object", required: ["ids"], properties: { ids: { type: "array", items: { type: "string", format: "uuid" } } } },
         UpdateMyNameRequest: schema(UpdateMyNameRequest, "input"),

@@ -103,6 +103,7 @@ const VIEW_SELECT = {
             select: {
               id: true,
               publicName: true,
+              publicNameLatin: true,
               legalName: true,
               memberships: {
                 where: { role: "OWNER" as const, status: "ACTIVE" as const },

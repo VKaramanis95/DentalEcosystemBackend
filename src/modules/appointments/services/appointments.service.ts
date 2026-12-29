@@ -5,6 +5,7 @@ import { containsContactDetails, type RentalCancelledHandler } from "@/modules/r
 import { NOTIFICATION_LINKS, type NotificationData, type NotificationType, type Notifier } from "@/modules/notifications";
 import { buildPageMeta, toSkipTake, type PageMeta, type PageRequest } from "@/platform/validation/pagination";
 import type { RequestMeta } from "@/platform/utils/request-meta";
+import { latinName } from "@/platform/text/latin";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import { AUDIT_ACTIONS, type AuditAction, type AuditMetadata, type AuditRecorder } from "@/platform/audit/audit.types";
 import { addDays, daysBetween, zonedDate, zonedParts, zonedToUtc } from "@/platform/utils/zoned-time";
@@ -86,10 +87,11 @@ export interface NextTimesPlace {
   locationId: string;
   kind: "OWN" | "RENTED";
   clinicName: string;
+  clinicNameLatin: string;
   addressLine1: string;
   postalCode: string;
   municipality: string;
-  service: { id: string; code: string | null; customName: string | null; durationMinutes: number };
+  service: { id: string; code: string | null; customName: string | null; customNameEn: string | null; durationMinutes: number };
   timezone: string;
   /** The first days with free times within two weeks (empty when none), each with its free starts. */
   days: { date: string; times: string[] }[];
@@ -161,10 +163,11 @@ export class AppointmentsService {
             locationId: location.id,
             kind: location.kind,
             clinicName: location.clinicName,
+            clinicNameLatin: latinName(location.clinicName, location.clinicNameLatin),
             addressLine1: location.addressLine1,
             postalCode: location.postalCode,
             municipality: location.municipality,
-            service: { id: service.id, code: service.code, customName: service.customName, durationMinutes: service.durationMinutes },
+            service: { id: service.id, code: service.code, customName: service.customName, customNameEn: service.customNameEn ?? null, durationMinutes: service.durationMinutes },
             timezone: location.timezone,
             days: slotsByDate(slots, dates, location.timezone).filter((day) => day.times.length).slice(0, options.days),
           });
@@ -209,6 +212,7 @@ export class AppointmentsService {
           rentalId: slot.rentalId,
           serviceCode: service.code,
           serviceName: service.code ? null : service.customName,
+          serviceNameEn: service.code ? null : (service.customNameEn ?? null),
           durationMinutes: service.durationMinutes,
           // A price the dentist keeps for the practice is not frozen as a number.
           priceFromMinor: service.priceVisibility === "HIDDEN" ? null : service.priceFromMinor,
@@ -435,7 +439,7 @@ export class AppointmentsService {
     const location = profile.locations.find((item) => item.id === p.locationId);
     if (!location) throw new BookingOptionNotFoundError("LOCATION");
     const service: DirectoryService = {
-      id: "", locationId: p.locationId, code: p.serviceCode as DirectoryService["code"], customName: p.serviceName,
+      id: "", locationId: p.locationId, code: p.serviceCode as DirectoryService["code"], customName: p.serviceName, customNameEn: p.serviceNameEn ?? null,
       durationMinutes: p.durationMinutes, priceFromMinor: p.priceFromMinor, priceVisibility: "PUBLIC", position: 0,
     };
     return { profile, option: { location, service } };

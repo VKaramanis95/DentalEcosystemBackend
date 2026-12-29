@@ -78,6 +78,8 @@ export interface DirectoryService {
   locationId: string;
   code: ServiceCode | null;
   customName: string | null;
+  /** Optional English name of a custom service (29 Dec 2026). */
+  customNameEn?: string | null;
   durationMinutes: number;
   priceFromMinor: number | null;
   priceVisibility: PriceVisibility;
@@ -97,6 +99,8 @@ export interface DirectoryLocation {
   id: string;
   label: string | null;
   clinicName: string;
+  /** The Latin name the owner chose, or null (made from clinicName). */
+  clinicNameLatin?: string | null;
   addressLine1: string;
   addressLine2: string | null;
   postalCode: string;
@@ -117,9 +121,13 @@ export interface RentalBlock {
 export interface DirectoryDentist {
   id: string;
   displayName: string;
+  /** The Latin name the dentist chose, or null (made from displayName). */
+  displayNameLatin?: string | null;
   specialty: string;
   languages: string[];
   biography: string;
+  /** Optional English biography ("" = none). */
+  biographyEn?: string;
   locations: DirectoryLocation[];
   services: DirectoryService[];
   /** Patients' reviews (stars; hidden ones left out): one-decimal average, null with none. */
@@ -134,6 +142,7 @@ export interface PricedService {
   id: string;
   code: ServiceCode | null;
   customName: string | null;
+  customNameEn: string | null;
   durationMinutes: number;
   price: PriceAccess;
 }
@@ -142,6 +151,7 @@ const priced = (service: DirectoryService, signedIn: boolean): PricedService => 
   id: service.id,
   code: service.code,
   customName: service.customName,
+  customNameEn: service.customNameEn ?? null,
   durationMinutes: service.durationMinutes,
   price: priceFor(service, signedIn),
 });
@@ -166,14 +176,14 @@ export function featuredService(services: DirectoryService[], signedIn: boolean,
 }
 
 /** The names on the card: each service once (catalogue code or custom name), in the dentist's order. */
-export function serviceNames(services: DirectoryService[], max = MAX_CARD_SERVICES): { code: ServiceCode | null; customName: string | null }[] {
+export function serviceNames(services: DirectoryService[], max = MAX_CARD_SERVICES): { code: ServiceCode | null; customName: string | null; customNameEn: string | null }[] {
   const seen = new Set<string>();
-  const result: { code: ServiceCode | null; customName: string | null }[] = [];
+  const result: { code: ServiceCode | null; customName: string | null; customNameEn: string | null }[] = [];
   for (const service of [...services].sort((a, b) => a.position - b.position)) {
     const key = service.code ?? `custom:${foldText(service.customName ?? "")}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push({ code: service.code, customName: service.customName });
+    result.push({ code: service.code, customName: service.customName, customNameEn: service.customNameEn ?? null });
     if (result.length === max) break;
   }
   return result;

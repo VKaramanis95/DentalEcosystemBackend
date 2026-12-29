@@ -1,4 +1,5 @@
 import { prisma } from "@/platform/database/db";
+import { latinName } from "@/platform/text/latin";
 import type { DbClient, TransactionClient } from "@/platform/database/transaction";
 import { Appointment, type AppointmentProps, type AppointmentStatus, type NewAppointment } from "../models/appointment.model";
 import type { BusyTime } from "../models/availability.model";
@@ -7,10 +8,11 @@ import type { TimeOffProps } from "../models/time-off.model";
 /** A visit with what each side sees of the other and of the place. */
 export interface AppointmentView {
   appointment: Appointment;
-  dentist: { id: string; displayName: string; specialty: string | null };
+  /** `displayNameLatin` / `nameLatin` / `clinicNameLatin`: as the English website shows them (29 Dec 2026). */
+  dentist: { id: string; displayName: string; displayNameLatin: string; specialty: string | null };
   /** `phone`: the patient's mobile (who may see it is decided by the response). */
-  patient: { id: string; name: string; phone: string | null };
-  place: { locationId: string; kind: "OWN" | "RENTED"; clinicName: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string };
+  patient: { id: string; name: string; nameLatin: string; phone: string | null };
+  place: { locationId: string; kind: "OWN" | "RENTED"; clinicName: string; clinicNameLatin: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string };
   /** The patient's review of this visit, if any. */
   review: { id: string; rating: number; commentState: string } | null;
 }
@@ -114,20 +116,20 @@ export interface AppointmentsRepository {
 type Row = AppointmentProps;
 
 const VIEW_SELECT = {
-  id: true, patientId: true, dentistId: true, locationId: true, rentalId: true, serviceCode: true, serviceName: true,
+  id: true, patientId: true, dentistId: true, locationId: true, rentalId: true, serviceCode: true, serviceName: true, serviceNameEn: true,
   durationMinutes: true, priceFromMinor: true, currency: true, startsAt: true, endsAt: true, timezone: true, status: true,
   patientNote: true, cancelledBy: true, cancelledById: true, cancelledAt: true, cancelReason: true, lateCancellation: true,
   closedAt: true, createdAt: true, rescheduleCount: true, rescheduledAt: true,
-  dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true, specialty: true } } } },
-  patient: { select: { id: true, name: true, firstName: true, lastName: true, patientContact: { select: { phone: true } } } },
-  location: { select: { id: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, organization: { select: { publicName: true } } } },
+  dentist: { select: { id: true, name: true, dentistProfile: { select: { displayName: true, displayNameLatin: true, specialty: true } } } },
+  patient: { select: { id: true, name: true, nameLatin: true, firstName: true, lastName: true, patientContact: { select: { phone: true } } } },
+  location: { select: { id: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, organization: { select: { publicName: true, publicNameLatin: true } } } },
   review: { select: { id: true, rating: true, commentState: true } },
 } as const;
 
 type ViewRow = Row & {
-  dentist: { id: string; name: string; dentistProfile: { displayName: string; specialty: string } | null };
-  patient: { id: string; name: string; firstName: string | null; lastName: string | null; patientContact: { phone: string } | null };
-  location: { id: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string; organization: { publicName: string } };
+  dentist: { id: string; name: string; dentistProfile: { displayName: string; displayNameLatin: string | null; specialty: string } | null };
+  patient: { id: string; name: string; nameLatin: string | null; firstName: string | null; lastName: string | null; patientContact: { phone: string } | null };
+  location: { id: string; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string; organization: { publicName: string; publicNameLatin: string | null } };
   review: { id: string; rating: number; commentState: string } | null;
 };
 
@@ -135,21 +137,26 @@ const PROPS_SELECT = Object.fromEntries(Object.entries(VIEW_SELECT).filter(([key
 
 const toAppointment = (row: Row): Appointment => Appointment.fromProps({ ...row, status: row.status as AppointmentStatus });
 
-const toView = (row: ViewRow): AppointmentView => ({
+const toView = (row: ViewRow): AppointmentView => {
+  const dentistName = row.dentist.dentistProfile?.displayName ?? row.dentist.name;
+  const patientName = [row.patient.firstName, row.patient.lastName].filter(Boolean).join(" ") || row.patient.name;
+  return {
   appointment: toAppointment(row),
-  dentist: { id: row.dentist.id, displayName: row.dentist.dentistProfile?.displayName ?? row.dentist.name, specialty: row.dentist.dentistProfile?.specialty ?? null },
-  patient: { id: row.patient.id, name: [row.patient.firstName, row.patient.lastName].filter(Boolean).join(" ") || row.patient.name, phone: row.patient.patientContact?.phone ?? null },
+  dentist: { id: row.dentist.id, displayName: dentistName, displayNameLatin: latinName(dentistName, row.dentist.dentistProfile?.displayNameLatin), specialty: row.dentist.dentistProfile?.specialty ?? null },
+  patient: { id: row.patient.id, name: patientName, nameLatin: latinName(patientName, row.patient.nameLatin), phone: row.patient.patientContact?.phone ?? null },
   place: {
     locationId: row.location.id,
     kind: row.rentalId ? "RENTED" : "OWN",
     clinicName: row.location.organization.publicName,
+    clinicNameLatin: latinName(row.location.organization.publicName, row.location.organization.publicNameLatin),
     addressLine1: row.location.addressLine1,
     addressLine2: row.location.addressLine2,
     postalCode: row.location.postalCode,
     municipality: row.location.municipality,
   },
   review: row.review,
-});
+  };
+};
 
 const scopeWhere = (scope: AppointmentScope, now: Date) =>
   scope === "upcoming" ? { status: "CONFIRMED" as const, endsAt: { gt: now } } : { OR: [{ status: { not: "CONFIRMED" as const } }, { endsAt: { lte: now } }] };

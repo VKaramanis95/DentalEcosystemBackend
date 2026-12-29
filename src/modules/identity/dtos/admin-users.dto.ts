@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { paginationQuery } from "@/platform/validation/pagination";
+import { latinName } from "@/platform/text/latin";
 import {
   ACCOUNT_TYPES,
   PLATFORM_ROLES,
@@ -39,6 +40,8 @@ export const AdminUserResponse = z.object({
   name: z.string(),
   firstName: z.string().nullable(),
   lastName: z.string().nullable(),
+  /** The name as the English website shows it (chosen by the user, or made from `name`). */
+  nameLatin: z.string(),
   email: z.email(),
   emailVerified: z.boolean(),
   accountType: z.enum(ACCOUNT_TYPES).nullable(),
@@ -61,6 +64,7 @@ export function toAdminUserResponse(user: User): AdminUserResponse {
     name: user.name,
     firstName: user.firstName,
     lastName: user.lastName,
+    nameLatin: latinName(user.name, user.nameLatin),
     email: user.email,
     emailVerified: user.emailVerified,
     accountType: user.accountType,

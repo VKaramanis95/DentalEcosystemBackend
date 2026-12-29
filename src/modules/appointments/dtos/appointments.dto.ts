@@ -67,10 +67,12 @@ export const NextTimesResponse = z.array(
         locationId: z.uuid(),
         kind: z.enum(["OWN", "RENTED"]),
         clinicName: z.string(),
+        /** The clinic name on the English website. */
+        clinicNameLatin: z.string(),
         addressLine1: z.string(),
         postalCode: z.string(),
         municipality: z.string(),
-        service: z.object({ id: z.uuid(), code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable(), durationMinutes: z.number().int() }),
+        service: z.object({ id: z.uuid(), code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable(), customNameEn: z.string().nullable(), durationMinutes: z.number().int() }),
         timezone: z.string(),
         /** Empty when nothing is free in the next two weeks. */
         days: z.array(z.object({ date: z.string(), times: z.array(z.string()) })),
@@ -126,18 +128,20 @@ export const AppointmentResponse = z.object({
   timezone: z.string(),
   /** Local date and times at the address. */
   local: z.object({ date: z.string(), start: z.string(), end: z.string() }),
-  /** Frozen at booking. */
-  service: z.object({ code: z.enum(SERVICE_CODES).nullable(), name: z.string().nullable(), durationMinutes: z.number().int(), priceFromMinor: z.number().int().nullable(), currency: z.string() }),
+  /** Frozen at booking. `nameEn`: the English name of a custom service, when the dentist gave one. */
+  service: z.object({ code: z.enum(SERVICE_CODES).nullable(), name: z.string().nullable(), nameEn: z.string().nullable(), durationMinutes: z.number().int(), priceFromMinor: z.number().int().nullable(), currency: z.string() }),
   note: z.string(),
-  dentist: z.object({ id: z.uuid(), slug: z.string(), displayName: z.string(), specialty: z.string().nullable() }),
+  /** `...Latin`: the names as the English website shows them (chosen by the person, or made by ELOT 743). */
+  dentist: z.object({ id: z.uuid(), slug: z.string(), displayName: z.string(), displayNameLatin: z.string(), specialty: z.string().nullable() }),
   /** The dentist sees the patient's name; the patient sees their own. */
   /** `phone`: only for the dentist, from booking until 7 days after the start, not on cancelled visits. */
-  patient: z.object({ name: z.string(), phone: z.string().nullable() }),
+  patient: z.object({ name: z.string(), nameLatin: z.string(), phone: z.string().nullable() }),
   place: z.object({
     locationId: z.uuid(),
     /** OWN: the dentist's practice; RENTED: a chair the dentist rents there. */
     kind: z.enum(["OWN", "RENTED"]),
     clinicName: z.string(),
+    clinicNameLatin: z.string(),
     addressLine1: z.string(),
     addressLine2: z.string().nullable(),
     postalCode: z.string(),
@@ -179,10 +183,10 @@ export function toAppointmentResponse(view: AppointmentView, viewerId: string, n
     endsAt: p.endsAt.toISOString(),
     timezone: p.timezone,
     local: { date: zonedDate(p.startsAt, p.timezone), start: localClock(p.startsAt.getTime(), p.timezone), end: localClock(p.endsAt.getTime(), p.timezone) },
-    service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, durationMinutes: p.durationMinutes, priceFromMinor: p.priceFromMinor, currency: p.currency },
+    service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, nameEn: p.serviceNameEn ?? null, durationMinutes: p.durationMinutes, priceFromMinor: p.priceFromMinor, currency: p.currency },
     note: p.patientNote,
-    dentist: { id: view.dentist.id, slug: dentistSlug(view.dentist.displayName, view.dentist.id), displayName: view.dentist.displayName, specialty: view.dentist.specialty },
-    patient: { name: view.patient.name, phone: isDentist && dentistSeesPhone(p.status, p.startsAt, now) ? view.patient.phone : null },
+    dentist: { id: view.dentist.id, slug: dentistSlug(view.dentist.displayName, view.dentist.id), displayName: view.dentist.displayName, displayNameLatin: view.dentist.displayNameLatin, specialty: view.dentist.specialty },
+    patient: { name: view.patient.name, nameLatin: view.patient.nameLatin, phone: isDentist && dentistSeesPhone(p.status, p.startsAt, now) ? view.patient.phone : null },
     place: view.place,
     cancel: {
       canCancel: a.canCancel(now),
@@ -235,10 +239,10 @@ export const StaffAppointmentResponse = z.object({
   endsAt: z.iso.datetime(),
   timezone: z.string(),
   local: z.object({ date: z.string(), start: z.string(), end: z.string() }),
-  service: z.object({ code: z.enum(SERVICE_CODES).nullable(), name: z.string().nullable(), durationMinutes: z.number().int() }),
-  dentist: z.object({ id: z.uuid(), displayName: z.string() }),
-  patient: z.object({ id: z.uuid(), name: z.string(), phone: z.string().nullable() }),
-  place: z.object({ clinicName: z.string(), addressLine1: z.string(), municipality: z.string(), kind: z.enum(["OWN", "RENTED"]) }),
+  service: z.object({ code: z.enum(SERVICE_CODES).nullable(), name: z.string().nullable(), nameEn: z.string().nullable(), durationMinutes: z.number().int() }),
+  dentist: z.object({ id: z.uuid(), displayName: z.string(), displayNameLatin: z.string() }),
+  patient: z.object({ id: z.uuid(), name: z.string(), nameLatin: z.string(), phone: z.string().nullable() }),
+  place: z.object({ clinicName: z.string(), clinicNameLatin: z.string(), addressLine1: z.string(), municipality: z.string(), kind: z.enum(["OWN", "RENTED"]) }),
   bookedAt: z.iso.datetime(),
   cancel: z.object({ canCancel: z.boolean(), by: z.enum(APPOINTMENT_CANCELLERS).nullable(), at: z.iso.datetime().nullable(), reason: z.string().nullable(), late: z.boolean() }),
   review: z.object({ rating: z.number().int(), commentState: z.enum(REVIEW_TEXT_STATES) }).nullable(),
@@ -255,10 +259,10 @@ export function toStaffAppointmentResponse(view: AppointmentView, now: Date = ne
     endsAt: p.endsAt.toISOString(),
     timezone: p.timezone,
     local: { date: zonedDate(p.startsAt, p.timezone), start: localClock(p.startsAt.getTime(), p.timezone), end: localClock(p.endsAt.getTime(), p.timezone) },
-    service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, durationMinutes: p.durationMinutes },
-    dentist: { id: view.dentist.id, displayName: view.dentist.displayName },
-    patient: { id: view.patient.id, name: view.patient.name, phone: view.patient.phone },
-    place: { clinicName: view.place.clinicName, addressLine1: view.place.addressLine1, municipality: view.place.municipality, kind: view.place.kind },
+    service: { code: p.serviceCode as (typeof SERVICE_CODES)[number] | null, name: p.serviceName, nameEn: p.serviceNameEn ?? null, durationMinutes: p.durationMinutes },
+    dentist: { id: view.dentist.id, displayName: view.dentist.displayName, displayNameLatin: view.dentist.displayNameLatin },
+    patient: { id: view.patient.id, name: view.patient.name, nameLatin: view.patient.nameLatin, phone: view.patient.phone },
+    place: { clinicName: view.place.clinicName, clinicNameLatin: view.place.clinicNameLatin, addressLine1: view.place.addressLine1, municipality: view.place.municipality, kind: view.place.kind },
     bookedAt: p.createdAt.toISOString(),
     cancel: { canCancel: a.canCancel(now), by: p.cancelledBy, at: p.cancelledAt?.toISOString() ?? null, reason: p.cancelReason, late: p.lateCancellation },
     review: view.review ? { rating: view.review.rating, commentState: view.review.commentState as (typeof REVIEW_TEXT_STATES)[number] } : null,
@@ -354,12 +358,17 @@ export const RatingSummaryResponse = z.object({
 });
 export const toRatingSummary = (summary: RatingSummary): z.infer<typeof RatingSummaryResponse> => ({ ...summary, stars: [...summary.stars] });
 
-const VisitResponse = z.object({ date: z.string(), serviceCode: z.enum(SERVICE_CODES).nullable(), serviceName: z.string().nullable(), clinicName: z.string() });
+const VisitResponse = z.object({
+  date: z.string(), serviceCode: z.enum(SERVICE_CODES).nullable(), serviceName: z.string().nullable(), serviceNameEn: z.string().nullable(),
+  clinicName: z.string(), clinicNameLatin: z.string(),
+});
 const visitOf = (view: ReviewView) => ({
   date: zonedDate(view.visit.startsAt, view.visit.timezone),
   serviceCode: view.visit.serviceCode as (typeof SERVICE_CODES)[number] | null,
   serviceName: view.visit.serviceName,
+  serviceNameEn: view.visit.serviceNameEn,
   clinicName: view.visit.clinicName,
+  clinicNameLatin: view.visit.clinicNameLatin,
 });
 
 /** What the public sees: the abbreviated name, stars, and only approved texts. */
@@ -367,6 +376,8 @@ export const PublicReviewResponse = z.object({
   id: z.uuid(),
   rating: z.number().int(),
   author: z.string(),
+  /** The author's short name on the English website. */
+  authorLatin: z.string(),
   createdAt: z.iso.datetime(),
   visit: VisitResponse,
   comment: z.string().nullable(),
@@ -379,6 +390,7 @@ export const toPublicReview = (view: ReviewView): z.infer<typeof PublicReviewRes
     id: p.id,
     rating: p.rating,
     author: view.author,
+    authorLatin: view.authorLatin,
     createdAt: p.createdAt.toISOString(),
     visit: visitOf(view),
     comment: p.commentState === "APPROVED" ? p.comment : null,
@@ -392,7 +404,7 @@ const TextPart = z.object({ text: z.string(), state: z.enum(REVIEW_TEXT_STATES),
 export const ReviewResponse = PublicReviewResponse.extend({
   comment: TextPart,
   reply: TextPart.extend({ at: z.iso.datetime().nullable() }),
-  dentist: z.object({ id: z.uuid(), displayName: z.string() }),
+  dentist: z.object({ id: z.uuid(), displayName: z.string(), displayNameLatin: z.string() }),
   hidden: z.object({ hidden: z.boolean(), reason: z.string().nullable(), at: z.iso.datetime().nullable() }),
   /** The dentist can write (again, after a rejection) the reply. */
   canReply: z.boolean(),
@@ -404,6 +416,7 @@ export const toReviewResponse = (view: ReviewView): z.infer<typeof ReviewRespons
     id: p.id,
     rating: p.rating,
     author: view.author,
+    authorLatin: view.authorLatin,
     createdAt: p.createdAt.toISOString(),
     visit: visitOf(view),
     comment: { text: p.comment, state: p.commentState, rejectReason: p.commentRejectReason },

@@ -1,4 +1,5 @@
 import { prisma } from "@/platform/database/db";
+import { latinName } from "@/platform/text/latin";
 import type { DbClient } from "@/platform/database/transaction";
 import type { OpeningDay, PriceVisibility, ServiceCode } from "@/modules/practices";
 import {
@@ -22,7 +23,7 @@ import {
  */
 
 export interface DirectoryFilters {
-  /** Dentist or clinic name, as typed (accents and case do not matter). */
+  /** Dentist or clinic name, as typed in Greek or Latin characters (accents and case do not matter). */
   q?: string;
   area?: { postalCodePrefix: string } | { municipality: string } | null;
   specialty?: string;
@@ -33,9 +34,12 @@ export interface DirectoryFilters {
 export interface MapPin {
   dentistId: string;
   displayName: string;
+  /** The name on the English website (chosen, or made from displayName). */
+  displayNameLatin: string;
   specialty: string;
   locationId: string;
   clinicName: string;
+  clinicNameLatin: string;
   municipality: string;
   latitude: number;
   longitude: number;
@@ -61,19 +65,19 @@ const LISTED_DENTIST = { accountType: "DENTIST" as const, verificationStatus: "V
 
 const LOCATION_FIELDS = {
   id: true, label: true, addressLine1: true, addressLine2: true, postalCode: true, municipality: true, timezone: true,
-  latitude: true, longitude: true, organization: { select: { publicName: true } },
+  latitude: true, longitude: true, organization: { select: { publicName: true, publicNameLatin: true } },
 } as const;
-const SERVICE_FIELDS = { id: true, code: true, customName: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
+const SERVICE_FIELDS = { id: true, code: true, customName: true, customNameEn: true, durationMinutes: true, priceFromMinor: true, priceVisibility: true, position: true } as const;
 
 type LocationRow = {
   id: string; label: string | null; addressLine1: string; addressLine2: string | null; postalCode: string; municipality: string;
-  timezone: string; latitude: number | null; longitude: number | null; organization: { publicName: string };
+  timezone: string; latitude: number | null; longitude: number | null; organization: { publicName: string; publicNameLatin: string | null };
 };
-type ServiceRow = { id: string; code: string | null; customName: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number };
+type ServiceRow = { id: string; code: string | null; customName: string | null; customNameEn: string | null; durationMinutes: number; priceFromMinor: number | null; priceVisibility: string; position: number };
 type RentalRow = { id: string; startsAt: Date; endsAt: Date; workWeek: unknown; chair: { location: LocationRow } };
 type DentistRow = {
   id: string;
-  dentistProfile: { displayName: string; specialty: string; languages: string[]; biography: string } | null;
+  dentistProfile: { displayName: string; displayNameLatin: string | null; specialty: string; languages: string[]; biography: string; biographyEn: string } | null;
   practiceLinks: { location: LocationRow & { services: ServiceRow[] } }[];
   chairRentals: RentalRow[];
   dentistServices: ServiceRow[];
@@ -93,6 +97,7 @@ const toLocation = (row: LocationRow, kind: DirectoryLocation["kind"]): Director
   id: row.id,
   label: row.label,
   clinicName: row.organization.publicName,
+  clinicNameLatin: row.organization.publicNameLatin,
   addressLine1: row.addressLine1,
   addressLine2: row.addressLine2,
   postalCode: row.postalCode,
@@ -131,9 +136,11 @@ function toDentist(row: DentistRow, now: Date, until: Date): DirectoryDentist {
   return {
     id: row.id,
     displayName: profile.displayName,
+    displayNameLatin: profile.displayNameLatin,
     specialty: profile.specialty,
     languages: profile.languages,
     biography: profile.biography,
+    biographyEn: profile.biographyEn,
     locations: [
       ...own.map((location) => toLocation(location, "OWN")),
       ...[...rented.values()].map((location) => ({ ...toLocation(location, "RENTED"), sessions: sessions.get(location.id)!, blocks: blocks.get(location.id) ?? [] })),
@@ -179,7 +186,7 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
   private dentistSelect(ownLocation: Record<string, unknown>, rentals: Record<string, unknown>, withHours: boolean) {
     return {
       id: true,
-      dentistProfile: { select: { displayName: true, specialty: true, languages: true, biography: true } },
+      dentistProfile: { select: { displayName: true, displayNameLatin: true, specialty: true, languages: true, biography: true, biographyEn: true } },
       practiceLinks: {
         where: { ...OWN_LINK, location: ownLocation },
         orderBy: { requestedAt: "asc" as const },
@@ -221,19 +228,21 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
       where: { OR: [owners, renters] },
       select: {
         id: true,
-        dentistProfile: { select: { displayName: true } },
-        practiceLinks: { where: { ...OWN_LINK, location: ownLocation }, select: { location: { select: { organization: { select: { publicName: true } } } } } },
-        chairRentals: { where: rentals, select: { chair: { select: { location: { select: { organization: { select: { publicName: true } } } } } } } },
+        dentistProfile: { select: { displayName: true, displayNameLatin: true } },
+        practiceLinks: { where: { ...OWN_LINK, location: ownLocation }, select: { location: { select: { organization: { select: { publicName: true, publicNameLatin: true } } } } } },
+        chairRentals: { where: rentals, select: { chair: { select: { location: { select: { organization: { select: { publicName: true, publicNameLatin: true } } } } } } } },
       },
     });
     const text = foldText(filters.q ?? "");
     const matched = nameRows
       .filter((row) => {
         if (!text) return true;
+        // Greek and Latin forms, so "Papadopoulos" finds "Παπαδόπουλος" (29 Dec 2026).
+        const both = (name: string, latin: string | null | undefined) => [name, latinName(name, latin)];
         const names = [
-          row.dentistProfile?.displayName ?? "",
-          ...row.practiceLinks.map((link) => link.location.organization.publicName),
-          ...row.chairRentals.map((rental) => rental.chair.location.organization.publicName),
+          ...both(row.dentistProfile?.displayName ?? "", row.dentistProfile?.displayNameLatin),
+          ...row.practiceLinks.flatMap((link) => both(link.location.organization.publicName, link.location.organization.publicNameLatin)),
+          ...row.chairRentals.flatMap((rental) => both(rental.chair.location.organization.publicName, rental.chair.location.organization.publicNameLatin)),
         ];
         return names.some((name) => foldText(name).includes(text));
       })
@@ -258,9 +267,11 @@ export class PrismaDirectoryRepository implements DirectoryRepository {
         pins.push({
           dentistId: id,
           displayName: dentist!.displayName,
+          displayNameLatin: latinName(dentist!.displayName, dentist!.displayNameLatin),
           specialty: dentist!.specialty,
           locationId: location.id,
           clinicName: location.clinicName,
+          clinicNameLatin: latinName(location.clinicName, location.clinicNameLatin),
           municipality: location.municipality,
           latitude: location.pin.latitude,
           longitude: location.pin.longitude,

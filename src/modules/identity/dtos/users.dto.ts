@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { optionalLatinName } from "@/platform/validation/latin";
+import { latinName } from "@/platform/text/latin";
 import { PERMISSIONS } from "../policies/permissions";
 import {
   ACCOUNT_TYPES,
@@ -29,8 +31,12 @@ export const SignUpNamesInput = z.object({ firstName: NamePart, lastName: NamePa
 /** POST /api/v1/users/me/closure { password } – the user closes their own account. */
 export const CloseMyAccountRequest = z.object({ password: z.string().min(1).max(256) });
 
-/** PATCH /api/v1/users/me/name { firstName, lastName } – patients correct their name (dentists' names are verified with the licence). */
-export const UpdateMyNameRequest = z.object({ firstName: NamePart, lastName: NamePart });
+/**
+ * PATCH /api/v1/users/me/name { firstName, lastName, nameLatin? } – patients correct their name (dentists' names are verified
+ * with the licence). `nameLatin`: the name in Latin characters for the English website; left out = unchanged,
+ * empty or null = made from the Greek name automatically (ELOT 743).
+ */
+export const UpdateMyNameRequest = z.object({ firstName: NamePart, lastName: NamePart, nameLatin: optionalLatinName(MAX_NAME_LENGTH * 2 + 1) });
 
 /**
  * GET /api/v1/users/me – who is signed in, their account type, verification and permissions.
@@ -41,6 +47,10 @@ export const MeResponse = z.object({
   name: z.string(),
   firstName: z.string().nullable(),
   lastName: z.string().nullable(),
+  /** The name in Latin characters the user chose, or null (then `nameLatinShown` is made from `name`). */
+  nameLatin: z.string().nullable(),
+  /** The name as the English website shows it. */
+  nameLatinShown: z.string(),
   email: z.email(),
   emailVerified: z.boolean(),
   image: z.string().nullable(),
@@ -62,6 +72,8 @@ export function toMeResponse(user: User): MeResponse {
     name: user.name,
     firstName: user.firstName,
     lastName: user.lastName,
+    nameLatin: user.nameLatin,
+    nameLatinShown: latinName(user.name, user.nameLatin),
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,

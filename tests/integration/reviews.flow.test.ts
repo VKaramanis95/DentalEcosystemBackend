@@ -115,5 +115,7 @@ describe("reviews flow", () => {
     const renamed = await usersService.renameMe(patientId, "Νικόλαος", "Δοκιμή");
     expect(await prisma.user.findUniqueOrThrow({ where: { id: patientId }, select: { name: true, firstName: true } })).toEqual({ name: "Νικόλαος Δοκιμή", firstName: "Νικόλαος" });
     expect(renamed.name).toBe("Νικόλαος Δοκιμή");
+    await usersService.renameMe(patientId, "Νικόλαος", "Δοκιμή", {}, "Nick Dokimi");
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: patientId }, select: { nameLatin: true } })).nameLatin).toBe("Nick Dokimi");
   });
 });

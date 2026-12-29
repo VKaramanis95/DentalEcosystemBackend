@@ -68,6 +68,8 @@ model User {
   /// Null only for accounts created before these fields existed.
   firstName          String?
   lastName           String?
+  /// The name in Latin characters for the English website (29 Dec 2026); empty = made from the Greek one (ELOT 743).
+  nameLatin          String?
   accountType        AccountType?
   verificationStatus VerificationStatus @default(NOT_REQUIRED)
   status             UserStatus         @default(PENDING)
@@ -244,6 +246,8 @@ model Organization {
   kind        OrganizationKind         @default(CLINIC)
   /// Name patients and colleagues see.
   publicName  String
+  /// The name in Latin characters for the English website; empty = made from publicName (ELOT 743).
+  publicNameLatin String?
   /// Registered legal name; private.
   legalName   String?
   /// Who created it; emptied if that account is deleted (the clinic and its other members stay).
@@ -488,6 +492,8 @@ model DentistProfile {
   user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Name shown to patients, e.g. "Dr. Maria Papadopoulou".
   displayName String
+  /// The name in Latin characters for the English website; empty = made from displayName (ELOT 743).
+  displayNameLatin String?
   city        String
   specialty   DentalSpecialty
   /// Practice phone shown to patients; optional.
@@ -495,6 +501,8 @@ model DentistProfile {
   /// ISO 639-1 codes of the languages the dentist speaks with patients, e.g. ["el", "en"].
   languages   String[]        @default([])
   biography   String          @default("")
+  /// Optional English biography; when empty the English website shows the Greek one.
+  biographyEn String          @default("")
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
@@ -703,6 +711,8 @@ model DentistService {
   user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   code            String?
   customName      String?
+  /// Optional English name of a custom service.
+  customNameEn    String?
   durationMinutes Int
   priceFromMinor  Int?
   priceVisibility ServicePriceVisibility @default(PUBLIC)
@@ -724,6 +734,8 @@ model LocationService {
   code            String?
   /// Custom services only.
   customName      String?
+  /// Optional English name of a custom service.
+  customNameEn    String?
   durationMinutes Int
   /// Price "from", in cents; null when not shown.
   priceFromMinor  Int?
@@ -859,6 +871,8 @@ model Appointment {
   review           AppointmentReview?
   serviceCode      String?
   serviceName      String?
+  /// English name of a custom service at booking time (29 Dec 2026), when the dentist gave one.
+  serviceNameEn    String?
   durationMinutes  Int
   priceFromMinor   Int?
   currency         String                @default("EUR")

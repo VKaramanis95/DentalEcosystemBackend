@@ -6,6 +6,8 @@
  * - Only dentist accounts have one (checked by the service with User.accountType).
  * - Text is trimmed and inner spaces collapsed; the biography keeps its line breaks.
  * - Languages are unique, lower-case ISO 639-1 codes from the supported list, in the order given.
+ * - The Latin name (29 Dec 2026) is optional and has no Greek letters (the DTO checks); empty = made from the Greek one.
+ * - The English biography is optional; the English website shows the Greek one when it is empty.
  * - The phone keeps only digits, spaces, "+", "-" and brackets, with 7–15 digits.
  */
 
@@ -28,6 +30,8 @@ export interface DentistProfileInput {
   phone?: string | null;
   languages?: string[];
   biography?: string;
+  displayNameLatin?: string | null;
+  biographyEn?: string;
 }
 
 export interface DentistProfileProps {
@@ -38,6 +42,10 @@ export interface DentistProfileProps {
   phone: string | null;
   languages: ProfileLanguage[];
   biography: string;
+  /** The name in Latin characters the dentist chose, or null (made from displayName). */
+  displayNameLatin?: string | null;
+  /** Optional English biography ("" = none). */
+  biographyEn?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -70,6 +78,8 @@ export function normalizeDentistProfile(input: DentistProfileInput): Omit<Dentis
     phone: phone || null,
     languages,
     biography: cleanBiography(input.biography ?? ""),
+    displayNameLatin: input.displayNameLatin ? oneLine(input.displayNameLatin) || null : null,
+    biographyEn: cleanBiography(input.biographyEn ?? ""),
   };
 }
 
@@ -87,6 +97,8 @@ export class DentistProfile {
   get phone(): string | null { return this.props.phone; }
   get languages(): ProfileLanguage[] { return [...this.props.languages]; }
   get biography(): string { return this.props.biography; }
+  get displayNameLatin(): string | null { return this.props.displayNameLatin ?? null; }
+  get biographyEn(): string { return this.props.biographyEn ?? ""; }
   get createdAt(): Date { return this.props.createdAt; }
   get updatedAt(): Date { return this.props.updatedAt; }
 

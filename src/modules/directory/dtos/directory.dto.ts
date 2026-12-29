@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { latinName } from "@/platform/text/latin";
 import { SERVICE_CODES, WeekResponse, toWeekResponse } from "@/modules/practices";
 import { DENTAL_SPECIALTIES, PROFILE_LANGUAGES } from "@/modules/profiles";
 import {
@@ -39,7 +40,8 @@ const PriceResponse = z.discriminatedUnion("access", [
   z.object({ access: z.literal("ON_REQUEST") }),
 ]);
 
-const ServiceName = z.object({ code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable() });
+/** customNameEn: the English name of a custom service, when the dentist gave one (else the English website shows customName). */
+const ServiceName = z.object({ code: z.enum(SERVICE_CODES).nullable(), customName: z.string().nullable(), customNameEn: z.string().nullable() });
 const PricedServiceResponse = ServiceName.extend({ id: z.string(), durationMinutes: z.number().int(), price: PriceResponse });
 
 /** A working day where the dentist rents a chair: local date and hours. */
@@ -52,6 +54,8 @@ const PublicLocationResponse = z.object({
   id: z.string(),
   label: z.string().nullable(),
   clinicName: z.string(),
+  /** The clinic name on the English website (chosen by the owner, or made from clinicName by ELOT 743). */
+  clinicNameLatin: z.string(),
   addressLine1: z.string(),
   addressLine2: z.string().nullable(),
   postalCode: z.string(),
@@ -67,9 +71,13 @@ export const DentistCardResponse = z.object({
   rating: RatingResponse,
   slug: z.string(),
   displayName: z.string(),
+  /** The name on the English website (chosen by the dentist, or made from displayName by ELOT 743). */
+  displayNameLatin: z.string(),
   specialty: z.enum(DENTAL_SPECIALTIES),
   languages: z.array(z.string()),
   about: z.string(),
+  /** The start of the English biography, or "" when the dentist wrote none (then show `about`). */
+  aboutEn: z.string(),
   locations: z.array(PublicLocationResponse),
   services: z.array(ServiceName),
   serviceCount: z.number().int(),
@@ -82,9 +90,11 @@ export const MapPinResponse = z.object({
   dentistId: z.string(),
   slug: z.string(),
   displayName: z.string(),
+  displayNameLatin: z.string(),
   specialty: z.enum(DENTAL_SPECIALTIES),
   locationId: z.string(),
   clinicName: z.string(),
+  clinicNameLatin: z.string(),
   municipality: z.string(),
   latitude: z.number(),
   longitude: z.number(),
@@ -102,9 +112,12 @@ export const PublicDentistResponse = z.object({
   rating: RatingResponse,
   slug: z.string(),
   displayName: z.string(),
+  displayNameLatin: z.string(),
   specialty: z.enum(DENTAL_SPECIALTIES),
   languages: z.array(z.string()),
   biography: z.string(),
+  /** The English biography, or "" when the dentist wrote none (then show `biography`). */
+  biographyEn: z.string(),
   locations: z.array(PublicLocationResponse.extend({ timezone: z.string(), hours: WeekResponse, services: z.array(PricedServiceResponse) })),
 });
 
@@ -116,6 +129,7 @@ const toPrice = (service: PricedService): z.infer<typeof PricedServiceResponse> 
   id: service.id,
   code: service.code,
   customName: service.customName,
+  customNameEn: service.customNameEn,
   durationMinutes: service.durationMinutes,
   price: service.price.access === "VISIBLE" ? { access: "VISIBLE", priceFromMinor: service.price.priceFromMinor, currency: "EUR" } : { access: service.price.access },
 });
@@ -126,6 +140,7 @@ const toPublicLocation = (location: DirectoryLocation): z.infer<typeof PublicLoc
   id: location.id,
   label: location.label,
   clinicName: location.clinicName,
+  clinicNameLatin: latinName(location.clinicName, location.clinicNameLatin),
   addressLine1: location.addressLine1,
   addressLine2: location.addressLine2,
   postalCode: location.postalCode,
@@ -140,9 +155,11 @@ export function toDentistCard(dentist: DirectoryDentist, signedIn: boolean, sear
     rating: dentist.rating,
     slug: dentistSlug(dentist.displayName, dentist.id),
     displayName: dentist.displayName,
+    displayNameLatin: latinName(dentist.displayName, dentist.displayNameLatin),
     specialty: dentist.specialty as Specialty,
     languages: dentist.languages,
     about: excerpt(dentist.biography),
+    aboutEn: excerpt(dentist.biographyEn ?? ""),
     locations: dentist.locations.map(toPublicLocation),
     services: serviceNames(dentist.services),
     serviceCount: serviceNames(dentist.services, Number.MAX_SAFE_INTEGER).length,
@@ -163,9 +180,11 @@ export function toPublicDentist(dentist: DirectoryProfile, signedIn: boolean): z
     rating: dentist.rating,
     slug: dentistSlug(dentist.displayName, dentist.id),
     displayName: dentist.displayName,
+    displayNameLatin: latinName(dentist.displayName, dentist.displayNameLatin),
     specialty: dentist.specialty as Specialty,
     languages: dentist.languages,
     biography: dentist.biography,
+    biographyEn: dentist.biographyEn ?? "",
     locations: dentist.locations.map((location) => ({
       ...toPublicLocation(location),
       timezone: location.timezone,

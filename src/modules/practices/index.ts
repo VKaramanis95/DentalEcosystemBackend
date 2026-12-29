@@ -6,7 +6,7 @@ export type { LocationSummary, PremisesReviewState } from "./models/practice.mod
 export { toClinicResponse, toLocationResponse } from "./dtos/practices.dto";
 export type { OrganizationSummary, PersonSummary } from "./contracts";
 export { addLocation, createClinic, deactivateClinic, deactivateLocation, deleteClinic, deleteLocation, listLocationReviews, listMyPractices, locateAddress, locateLocationAgain, setLocationPin, reactivateClinic, reactivateLocation, reviewLocation, updateClinic, updateLocation } from "./controllers/practices.controller";
-export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, LocateAddressRequest, MapPointResponse, ReviewLocationRequest, SetPinRequest } from "./dtos/practices.dto";
+export { ClinicNamesRequest, ClinicResponse, CreateClinicRequest, CreateClinicResponse, LocationRequest, LocationResponse, LocationReviewResponse, MyPracticeResponse, PracticeLinkResponse, LocateAddressRequest, LocatedAddressResponse, MapPointResponse, ReviewLocationRequest, SetPinRequest } from "./dtos/practices.dto";
 export { PIN_SOURCES, PRACTICE_APPROVAL_STATES, PREMISES_REVIEW_STATES } from "./models/practice.model";
 export { getLocationServices, getMyServices, getOpeningHours, getServiceCatalog, setLocationServices, setMyServices, setOpeningHours } from "./controllers/location-details.controller";
 export { LocationServiceResponse, LocationServicesRequest, OpeningHoursRequest, OpeningHoursResponse, ServiceCatalogResponse, WeekResponse, OpeningHoursRequest as WeekRequest, toOpeningDays, toWeekResponse } from "./dtos/location-details.dto";

@@ -77,7 +77,7 @@ describe("appointments flow", () => {
     const cards = await call(getNextTimes, { ids: `${ownerId},${patientId}` });
     expect(cards.body.data).toHaveLength(1);
     expect(cards.body.data[0].places).toHaveLength(1);
-    expect(cards.body.data[0].places[0]).toMatchObject({ locationId, kind: "OWN", clinicName: "Smile Μαρούσι", service: { id: serviceId, code: "CHECKUP" } });
+    expect(cards.body.data[0].places[0]).toMatchObject({ locationId, kind: "OWN", clinicName: "Smile Μαρούσι", clinicNameLatin: "Smile Marousi", service: { id: serviceId, code: "CHECKUP", customNameEn: null } });
     expect(cards.body.data[0].places[0].days).toHaveLength(6);
 
     // Two patients ask for the same time at once: one gets it.
@@ -122,6 +122,9 @@ describe("appointments flow", () => {
     const mine = await appointmentsService.listForDentist(await load(ownerId), "upcoming", { page: 1, limit: 20 });
     expect(mine.items).toHaveLength(1);
     expect(mine.items[0]!.patient.name).toMatch(/Test$/);
+    // The English website: names in Latin characters (ELOT 743).
+    expect(mine.items[0]).toMatchObject({ dentist: { displayNameLatin: "Eleni Idioktitria" }, place: { clinicNameLatin: "Smile Marousi" } });
+    expect(mine.items[0]!.patient.nameLatin).toMatch(/Test$/);
 
     // A renter at the same address: patients book inside the rental's day; cancelling the rental cancels the visits.
     const renterId = await createUser("renter", { accountType: "DENTIST", verificationStatus: "VERIFIED" });

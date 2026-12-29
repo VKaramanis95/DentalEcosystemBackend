@@ -56,6 +56,7 @@ export function toOpeningHoursResponse({ days, timezone }: { days: OpeningDay[];
 const ServiceInput = z.object({
   code: z.enum(SERVICE_CODES).nullable().optional().describe("Catalogue code; leave empty for a custom service"),
   customName: z.string().max(CUSTOM_NAME_MAX).nullable().optional(),
+  customNameEn: z.string().max(CUSTOM_NAME_MAX).nullable().optional().describe("Optional English name of a custom service"),
   durationMinutes: z.number().int().describe("5–480, in 5-minute steps"),
   priceFromMinor: z.number().int().nullable().optional().describe("Price from, in cents; empty to hide"),
   priceVisibility: z.enum(PRICE_VISIBILITIES).optional().describe("Who sees the price in Find a dentist (default PUBLIC)"),
@@ -68,6 +69,7 @@ export const LocationServiceResponse = z.object({
   id: z.uuid(),
   code: z.enum(SERVICE_CODES).nullable(),
   customName: z.string().nullable(),
+  customNameEn: z.string().nullable(),
   durationMinutes: z.number().int(),
   priceFromMinor: z.number().int().nullable(),
   priceVisibility: z.enum(PRICE_VISIBILITIES),
@@ -80,6 +82,7 @@ export function toServiceInputs(input: z.infer<typeof LocationServicesRequest>) 
   return input.services.map((item) => ({
     code: item.code ?? null,
     customName: item.code ? null : (item.customName ?? null),
+    customNameEn: item.code ? null : (item.customNameEn ?? null),
     durationMinutes: item.durationMinutes,
     priceFromMinor: item.priceFromMinor ?? null,
     priceVisibility: item.priceVisibility ?? "PUBLIC",
@@ -87,7 +90,7 @@ export function toServiceInputs(input: z.infer<typeof LocationServicesRequest>) 
 }
 
 export function toLocationServiceResponse(item: LocationServiceItem): z.infer<typeof LocationServiceResponse> {
-  return { id: item.id, code: item.code, customName: item.customName, durationMinutes: item.durationMinutes, priceFromMinor: item.priceFromMinor, priceVisibility: item.priceVisibility, currency: "EUR" };
+  return { id: item.id, code: item.code, customName: item.customName, customNameEn: item.customNameEn ?? null, durationMinutes: item.durationMinutes, priceFromMinor: item.priceFromMinor, priceVisibility: item.priceVisibility, currency: "EUR" };
 }
 
 export const serviceCatalog = (): z.infer<typeof ServiceCatalogResponse> => SERVICE_CATALOG.map((item) => ({ ...item }));

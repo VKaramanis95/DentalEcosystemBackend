@@ -31,7 +31,7 @@ export const listMyPractices: RouteHandler = async (req, res) => {
   sendData(res, 200, (await practicesService.listMine(user)).map(toMyPracticeResponse));
 };
 
-/** POST /api/v1/clinics { publicName, legalName?, location } → 201 { data: { clinic, location } } */
+/** POST /api/v1/clinics { publicName, publicNameLatin?, legalName?, location } → 201 { data: { clinic, location } } */
 export const createClinic: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const input = parseInput(CreateClinicRequest, req.body);
@@ -39,7 +39,7 @@ export const createClinic: RouteHandler = async (req, res) => {
   sendData(res, 201, { clinic: toClinicResponse(organization), location: toLocationResponse(location) });
 };
 
-/** PATCH /api/v1/clinics/{id} { publicName, legalName? } – owner → 200 { data: Clinic } */
+/** PATCH /api/v1/clinics/{id} { publicName, publicNameLatin?, legalName? } – owner → 200 { data: Clinic } */
 export const updateClinic: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { id } = parseInput(IdParams, req.query);
@@ -142,7 +142,7 @@ export const locateLocationAgain: RouteHandler = async (req, res) => {
   sendData(res, 200, toLocationResponse(await practicesService.locateAgain(user, id, metaFromNodeRequest(req))));
 };
 
-/** POST /api/v1/locations/locate { addressLine1, postalCode, municipality } – verified dentist → 200 { data: { latitude, longitude } } */
+/** POST /api/v1/locations/locate { addressLine1, postalCode, municipality } – verified dentist → 200 { data: { latitude, longitude, municipality } } */
 export const locateAddress: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const address = parseInput(LocateAddressRequest, req.body);

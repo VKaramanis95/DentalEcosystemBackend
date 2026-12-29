@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { latinName } from "@/platform/text/latin";
 import { paginationQuery } from "@/platform/validation/pagination";
 import { WeekResponse, toWeekResponse } from "@/modules/practices";
 import { CHAIR_RATE_UNITS } from "../models/chair.model";
@@ -114,6 +115,8 @@ export const RentalResponse = z.object({
     timezone: z.string(),
     /** Clinic name, exact address and phone: to the renter only after acceptance. */
     clinicName: z.string().nullable(),
+    /** The clinic name on the English website (null when the place is not shown). */
+    clinicNameLatin: z.string().nullable(),
     addressLine1: z.string().nullable(),
     addressLine2: z.string().nullable(),
     postalCode: z.string().nullable(),
@@ -191,6 +194,7 @@ export function toRentalResponse(view: RentalDetails, viewerId: string, now: Dat
       municipality: view.location.municipality,
       timezone: view.location.timezone,
       clinicName: showPlace ? view.organization.publicName : null,
+      clinicNameLatin: showPlace ? latinName(view.organization.publicName, view.organization.publicNameLatin) : null,
       addressLine1: showPlace ? view.location.addressLine1 : null,
       addressLine2: showPlace ? view.location.addressLine2 : null,
       postalCode: showPlace ? view.location.postalCode : null,

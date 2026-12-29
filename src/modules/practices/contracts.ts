@@ -1,6 +1,7 @@
 export interface OrganizationSummary {
   id: string;
   publicName: string;
+  publicNameLatin?: string | null;
   legalName: string | null;
 }
 

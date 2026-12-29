@@ -43,8 +43,10 @@ describe("dentist profile flow", () => {
     await dentistProfilesService.saveMine(dentist, { displayName: "Dr. Maria Test", city: "Athens", specialty: "ORTHODONTICS", phone: "+30 210 1234567", languages: ["el", "en"], biography: "Line one\n\nLine two" });
     const saved = await dentistProfilesService.saveMine(dentist, { displayName: "Dr. Maria Test", city: "Patra", specialty: "ORTHODONTICS", phone: null, languages: [], biography: "" });
     expect(saved).toMatchObject({ city: "Patra", phone: null, languages: [], biography: "" });
+    const english = await dentistProfilesService.saveMine(dentist, { displayName: "Dr. Μαρία Τεστ", city: "Patra", specialty: "ORTHODONTICS", displayNameLatin: "Dr. Maria Test", biography: "Ορθοδοντικός.", biographyEn: "Orthodontist." });
+    expect([english.displayNameLatin, english.biographyEn]).toEqual(["Dr. Maria Test", "Orthodontist."]);
     expect(await prisma.dentistProfile.count({ where: { userId: id } })).toBe(1);
-    expect(await prisma.auditLog.count({ where: { action: "dentist_profiles.saved", entityId: id } })).toBe(2);
+    expect(await prisma.auditLog.count({ where: { action: "dentist_profiles.saved", entityId: id } })).toBe(3);
 
     await prisma.user.delete({ where: { id } });
     expect(await prisma.dentistProfile.count({ where: { userId: id } })).toBe(0);

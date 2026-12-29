@@ -173,14 +173,15 @@ export class UsersService {
    * A patient corrects their first and last name. Dentists and other professionals cannot: their name is checked
    * against their licence (support changes it).
    */
-  async renameMe(userId: string, firstName: string, lastName: string, meta: Partial<RequestMeta> = {}): Promise<User> {
+  async renameMe(userId: string, firstName: string, lastName: string, meta: Partial<RequestMeta> = {}, nameLatin?: string | null): Promise<User> {
     return this.deps.runInTransaction(async (tx) => {
       const user = await this.requireUser(userId, tx);
       if (user.accountType !== "PATIENT") throw new ForbiddenError("Only patients change their name here; professionals ask support.");
       const before = user.name;
       user.rename(firstName, lastName);
+      if (nameLatin !== undefined) user.setLatinName(nameLatin);
       await this.deps.users.save(user, tx);
-      await this.deps.audit.record({ action: AUDIT_ACTIONS.userRenamed, entityType: "user", entityId: user.id, actorUserId: user.id, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata: { before, after: user.name } }, tx);
+      await this.deps.audit.record({ action: AUDIT_ACTIONS.userRenamed, entityType: "user", entityId: user.id, actorUserId: user.id, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata: { before, after: user.name, nameLatin: user.nameLatin } }, tx);
       return user;
     });
   }

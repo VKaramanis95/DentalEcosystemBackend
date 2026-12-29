@@ -20,6 +20,8 @@ describe("DentistProfile model", () => {
       phone: "+30 210 1234567",
       languages: ["en", "el"],
       biography: "First line\n\nSecond paragraph",
+      displayNameLatin: null,
+      biographyEn: "",
     });
   });
 

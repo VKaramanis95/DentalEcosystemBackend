@@ -21,14 +21,14 @@ export const getMe: RouteHandler = async (req, res) => {
 };
 
 /**
- * PATCH /api/v1/users/me/name { firstName, lastName }
+ * PATCH /api/v1/users/me/name { firstName, lastName, nameLatin? }
  * Patients only (403 FORBIDDEN otherwise): professionals' names are checked against their licence.
  * Returns 200 { data: MeResponse }. Errors: 400 VALIDATION_ERROR (1–80 characters each), 401, 403.
  */
 export const updateMyName: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
-  const { firstName, lastName } = parseInput(UpdateMyNameRequest, req.body);
-  sendData(res, 200, toMeResponse(await usersService.renameMe(user.id, firstName, lastName, metaFromNodeRequest(req))));
+  const { firstName, lastName, nameLatin } = parseInput(UpdateMyNameRequest, req.body);
+  sendData(res, 200, toMeResponse(await usersService.renameMe(user.id, firstName, lastName, metaFromNodeRequest(req), nameLatin)));
 };
 
 /**

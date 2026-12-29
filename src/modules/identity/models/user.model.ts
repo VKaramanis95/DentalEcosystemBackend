@@ -74,6 +74,8 @@ export interface UserProps {
   name: string;
   firstName: string | null;
   lastName: string | null;
+  /** The name in Latin characters the person chose for the English website; null = made from `name` (29 Dec 2026). */
+  nameLatin?: string | null;
   email: string;
   emailVerified: boolean;
   image: string | null;
@@ -142,6 +144,9 @@ export class User {
   }
   get lastName(): string | null {
     return this.props.lastName;
+  }
+  get nameLatin(): string | null {
+    return this.props.nameLatin ?? null;
   }
   get email(): string {
     return this.props.email;
@@ -252,6 +257,12 @@ export class User {
   /** The person corrects their name; `name` is rebuilt as "First Last" (Better Auth reads it). */
   rename(firstName: string, lastName: string): void {
     Object.assign(this.props, { firstName, lastName, name: User.fullName(firstName, lastName) });
+  }
+
+  /** The name in Latin characters for the English website; empty or null = made from the name automatically. */
+  setLatinName(value: string | null): void {
+    const clean = value?.trim().replace(/\s+/g, " ") ?? "";
+    this.props.nameLatin = clean || null;
   }
 
   setVerificationStatus(status: VerificationStatus): void {

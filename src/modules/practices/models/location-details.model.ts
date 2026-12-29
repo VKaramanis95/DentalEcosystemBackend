@@ -155,6 +155,7 @@ export function defaultServices(specialty: string | null): LocationServiceInput[
   return codes.map((code) => ({
     code,
     customName: null,
+    customNameEn: null,
     durationMinutes: SERVICE_CATALOG.find((item) => item.code === code)!.durationMinutes,
     priceFromMinor: null,
     priceVisibility: "PUBLIC",
@@ -178,6 +179,8 @@ export type PriceVisibility = (typeof PRICE_VISIBILITIES)[number];
 export interface LocationServiceInput {
   code: ServiceCode | null;
   customName: string | null;
+  /** Optional English name of a custom service (29 Dec 2026); null for catalogue services. */
+  customNameEn?: string | null;
   durationMinutes: number;
   priceFromMinor: number | null;
   priceVisibility: PriceVisibility;
@@ -225,6 +228,8 @@ export function normalizeServices(items: LocationServiceInput[]): LocationServic
     }
     const price = item.priceFromMinor;
     if (price !== null && (!Number.isInteger(price) || price < 0 || price > MAX_SERVICE_PRICE_MINOR)) throw new LocationServicesError("PRICE", index);
-    return { code: item.code, customName: item.code ? null : customName, durationMinutes: minutes, priceFromMinor: price, priceVisibility: item.priceVisibility };
+    const english = item.code ? "" : (item.customNameEn ?? "").trim().replace(/\s+/g, " ");
+    if (english.length > CUSTOM_NAME_MAX) throw new LocationServicesError("NAME", index);
+    return { code: item.code, customName: item.code ? null : customName, customNameEn: english || null, durationMinutes: minutes, priceFromMinor: price, priceVisibility: item.priceVisibility };
   });
 }

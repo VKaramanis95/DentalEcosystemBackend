@@ -185,6 +185,11 @@ describe("UsersService", () => {
     const renamed = await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", { ipAddress: "1.1.1.1" });
     expect([renamed.firstName, renamed.lastName, renamed.name]).toEqual(["Νίκος", "Παπαδόπουλος", "Νίκος Παπαδόπουλος"]);
     expect(audit.entries.at(-1)).toMatchObject({ action: "users.renamed", metadata: { before: "Nikos Old", after: "Νίκος Παπαδόπουλος" } });
+    // The Latin form for the English website: kept when left out, set when given, cleared when empty.
+    expect(renamed.nameLatin).toBeNull();
+    expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {}, "  Nick   Papadopoulos ")).nameLatin).toBe("Nick Papadopoulos");
+    expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {})).nameLatin).toBe("Nick Papadopoulos");
+    expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {}, "")).nameLatin).toBeNull();
     const dentist = buildUser({ id: "d-1", accountType: "DENTIST", verificationStatus: "VERIFIED" });
     repo.add(dentist);
     await expect(service.renameMe(dentist.id, "A", "B")).rejects.toMatchObject({ code: "FORBIDDEN" });

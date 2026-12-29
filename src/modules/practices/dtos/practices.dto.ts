@@ -1,5 +1,7 @@
 import type { PersonSummary } from "../contracts";
 import { z } from "zod";
+import { optionalLatinName } from "@/platform/validation/latin";
+import { hasGreek } from "@/platform/text/latin";
 import { paginationQuery } from "@/platform/validation/pagination";
 import { MAX_PHONE_LENGTH, isValidPhone } from "@/platform/validation/phone";
 import {
@@ -37,7 +39,8 @@ export const LocationRequest = z.object({
   addressLine1: text(3, MAX_ADDRESS_LINE_LENGTH),
   addressLine2: optionalText(MAX_ADDRESS_LINE_LENGTH),
   postalCode: z.string().trim().refine(isValidGreekPostalCode, { message: "Enter a five-digit postal code." }),
-  municipality: text(2, MAX_MUNICIPALITY_LENGTH),
+  /** In Greek letters (29 Dec 2026): the Greek website shows it as written, the English one in Latin characters. */
+  municipality: text(2, MAX_MUNICIPALITY_LENGTH).refine(hasGreek, { message: "Write the area in Greek letters, e.g. Χαϊδάρι." }),
   phone: z
     .string()
     .trim()
@@ -61,10 +64,14 @@ export const LocateAddressRequest = z.object({
 });
 
 export const MapPointResponse = z.object({ latitude: z.number(), longitude: z.number() });
+/** The point, and the area's Greek name as the map knows it (null when unknown), to suggest it in the form. */
+export const LocatedAddressResponse = MapPointResponse.extend({ municipality: z.string().nullable() });
 
 export const ClinicNamesRequest = z.object({
   publicName: text(2, MAX_ORGANIZATION_NAME_LENGTH),
   legalName: optionalText(MAX_LEGAL_NAME_LENGTH),
+  /** The name in Latin characters for the English website (29 Dec 2026); left out = unchanged, empty = made from publicName. */
+  publicNameLatin: optionalLatinName(MAX_ORGANIZATION_NAME_LENGTH),
 });
 
 /** POST /api/v1/clinics */
@@ -114,7 +121,13 @@ export const LocationResponse = z.object({
 });
 export type LocationResponse = z.infer<typeof LocationResponse>;
 
-export const ClinicResponse = z.object({ id: z.string(), publicName: z.string(), legalName: z.string().nullable() });
+export const ClinicResponse = z.object({
+  id: z.string(),
+  publicName: z.string(),
+  /** The Latin name the owner chose, or null (the English website makes it from publicName). */
+  publicNameLatin: z.string().nullable(),
+  legalName: z.string().nullable(),
+});
 
 export const CreateClinicResponse = z.object({ clinic: ClinicResponse, location: LocationResponse });
 
@@ -167,8 +180,8 @@ export function toLocationResponse(location: import("../models/practice.model").
   };
 }
 
-export function toClinicResponse(organization: Pick<OrganizationRecord, "id" | "publicName" | "legalName">) {
-  return { id: organization.id, publicName: organization.publicName, legalName: organization.legalName };
+export function toClinicResponse(organization: Pick<OrganizationRecord, "id" | "publicName" | "legalName"> & { publicNameLatin?: string | null }) {
+  return { id: organization.id, publicName: organization.publicName, publicNameLatin: organization.publicNameLatin ?? null, legalName: organization.legalName };
 }
 
 export function toPracticeLinkResponse(link: PracticeLink): z.infer<typeof PracticeLinkResponse> {

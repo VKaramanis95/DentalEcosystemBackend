@@ -35,6 +35,14 @@ describe("practice models", () => {
     expect(item).toMatchObject({ reviewState: "PENDING", reviewedAt: null, submittedAt: LATER });
   });
 
+  it("does not send the address back to review when it is only written in other letters (29 Dec 2026)", () => {
+    const item = approved();
+    expect(item.edit({ ...address, municipality: "Marousi" }, LATER)).toBe(false);
+    expect(item.edit({ ...address, municipality: "ΜΑΡΟΥΣΙ", addressLine1: address.addressLine1.toUpperCase() }, LATER)).toBe(false);
+    expect(item).toMatchObject({ reviewState: "APPROVED", municipality: "ΜΑΡΟΥΣΙ" });
+    expect(item.edit({ ...address, municipality: "Αθήνα" }, LATER)).toBe(true);
+  });
+
   it("sends an address back to review when it declares more chairs, not fewer", () => {
     const item = approved();
     expect(item.edit({ ...address, chairCount: 1 }, LATER)).toBe(false);

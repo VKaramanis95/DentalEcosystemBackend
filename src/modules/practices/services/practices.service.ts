@@ -69,10 +69,16 @@ export interface PracticesServiceDeps {
 export interface ClinicNames {
   publicName: string;
   legalName?: string | null;
+  /** Left out = unchanged; empty or null = made from publicName on the English website. */
+  publicNameLatin?: string | null;
 }
 
 const oneLine = (value: string): string => value.trim().replace(/\s+/g, " ");
-const cleanNames = (names: ClinicNames) => ({ publicName: oneLine(names.publicName), legalName: names.legalName ? oneLine(names.legalName) || null : null });
+const cleanNames = (names: ClinicNames) => ({
+  publicName: oneLine(names.publicName),
+  legalName: names.legalName ? oneLine(names.legalName) || null : null,
+  ...(names.publicNameLatin !== undefined ? { publicNameLatin: names.publicNameLatin ? oneLine(names.publicNameLatin) || null : null } : {}),
+});
 
 /**
  * Clinics and where dentists practise (decided 19 Dec 2026, following the specification):
@@ -228,13 +234,14 @@ export class PracticesService {
   /**
    * Finds an address typed in the form on the map, before it is saved, so the owner can check and move the pin.
    * Verified dentists only (the lookups go to a shared free service). 422 when not found in Greece.
+   * `municipality`: the area's Greek name as the map knows it, so the form can suggest it (e.g. for "Chaidari").
    */
-  async locateAddress(user: User, address: { addressLine1: string; postalCode: string; municipality: string }): Promise<MapPoint> {
+  async locateAddress(user: User, address: { addressLine1: string; postalCode: string; municipality: string }): Promise<MapPoint & { municipality: string | null }> {
     assertVerifiedDentist(user);
     const clean = normalizeLocationInput({ ...address, chairCount: 1 });
     const point = await this.deps.geocoder?.locate({ ...clean, countryCode: "GR" });
     if (!point || !isInsideGreece(point)) throw new LocationNotFoundOnMapError();
-    return { latitude: Math.round(point.latitude * 1e5) / 1e5, longitude: Math.round(point.longitude * 1e5) / 1e5 };
+    return { latitude: Math.round(point.latitude * 1e5) / 1e5, longitude: Math.round(point.longitude * 1e5) / 1e5, municipality: point.area ?? null };
   }
 
   /** The owner places the point on the map (e.g. the entrance); it is kept until the address changes. */

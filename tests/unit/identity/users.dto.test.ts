@@ -20,6 +20,8 @@ describe("toMeResponse", () => {
         "lastName",
         "limitedAccess",
         "name",
+        "nameLatin",
+        "nameLatinShown",
         "permissions",
         "professionallyVerified",
         "staffRoles",

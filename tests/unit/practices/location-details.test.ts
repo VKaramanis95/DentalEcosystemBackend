@@ -78,8 +78,8 @@ describe("services rules", () => {
 
   it("accepts catalogue and custom services and tidies names", () => {
     expect(normalizeServices([{ code: "CLEANING", customName: "ignored", durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" }, custom("  Ναρθηκας   νυκτός ")])).toEqual([
-      { code: "CLEANING", customName: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" },
-      { code: null, customName: "Ναρθηκας νυκτός", durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" },
+      { code: "CLEANING", customName: null, customNameEn: null, durationMinutes: 45, priceFromMinor: 4000, priceVisibility: "PUBLIC" },
+      { code: null, customName: "Ναρθηκας νυκτός", customNameEn: null, durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" },
     ]);
   });
 
@@ -166,4 +166,15 @@ describe("hours inside opening hours", () => {
     expect(isoWeekday("2026-12-27")).toBe(7);
   });
 
+});
+
+describe("English names of custom services (29 Dec 2026)", () => {
+  it("keeps an English name for custom services only", () => {
+    const [catalogue, own] = normalizeServices([
+      { code: "CLEANING", customName: null, customNameEn: "Cleaning", durationMinutes: 45, priceFromMinor: null, priceVisibility: "PUBLIC" },
+      { code: null, customName: "Ναρθηκας", customNameEn: "  Night   guard ", durationMinutes: 30, priceFromMinor: null, priceVisibility: "PUBLIC" },
+    ]);
+    expect(catalogue!.customNameEn).toBeNull();
+    expect(own!.customNameEn).toBe("Night guard");
+  });
 });

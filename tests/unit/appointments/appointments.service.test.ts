@@ -56,9 +56,9 @@ class InMemoryAppointments implements AppointmentsRepository {
     if (!row) return null;
     return {
       appointment: Appointment.fromProps(row),
-      dentist: { id: row.dentistId, displayName: "Μαρία Παπαδοπούλου", specialty: "GENERAL" },
-      patient: { id: row.patientId, name: "Νίκος Ασθενής", phone: this.phones.get(row.patientId) ?? null },
-      place: { locationId: row.locationId, kind: row.rentalId ? "RENTED" : "OWN", clinicName: "Smile", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι" },
+      dentist: { id: row.dentistId, displayName: "Μαρία Παπαδοπούλου", displayNameLatin: "Maria Papadopoulou", specialty: "GENERAL" },
+      patient: { id: row.patientId, name: "Νίκος Ασθενής", nameLatin: "Nikos Asthenis", phone: this.phones.get(row.patientId) ?? null },
+      place: { locationId: row.locationId, kind: row.rentalId ? "RENTED" : "OWN", clinicName: "Smile", clinicNameLatin: "Smile", addressLine1: "Κηφισίας 10", addressLine2: null, postalCode: "15125", municipality: "Μαρούσι" },
       review: null,
     };
   }

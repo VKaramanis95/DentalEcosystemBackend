@@ -211,6 +211,9 @@
           "name": {
             "type": "string"
           },
+          "nameLatin": {
+            "type": "string"
+          },
           "staffRoles": {
             "items": {
               "additionalProperties": false,
@@ -271,6 +274,7 @@
           "name",
           "firstName",
           "lastName",
+          "nameLatin",
           "email",
           "emailVerified",
           "accountType",
@@ -360,6 +364,9 @@
               "displayName": {
                 "type": "string"
               },
+              "displayNameLatin": {
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -379,6 +386,7 @@
               "id",
               "slug",
               "displayName",
+              "displayNameLatin",
               "specialty"
             ],
             "type": "object"
@@ -427,6 +435,9 @@
               "name": {
                 "type": "string"
               },
+              "nameLatin": {
+                "type": "string"
+              },
               "phone": {
                 "type": [
                   "string",
@@ -436,6 +447,7 @@
             },
             "required": [
               "name",
+              "nameLatin",
               "phone"
             ],
             "type": "object"
@@ -453,6 +465,9 @@
                 ]
               },
               "clinicName": {
+                "type": "string"
+              },
+              "clinicNameLatin": {
                 "type": "string"
               },
               "kind": {
@@ -478,6 +493,7 @@
               "locationId",
               "kind",
               "clinicName",
+              "clinicNameLatin",
               "addressLine1",
               "addressLine2",
               "postalCode",
@@ -636,6 +652,12 @@
                   "null"
                 ]
               },
+              "nameEn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "priceFromMinor": {
                 "anyOf": [
                   {
@@ -652,6 +674,7 @@
             "required": [
               "code",
               "name",
+              "nameEn",
               "durationMinutes",
               "priceFromMinor",
               "currency"
@@ -1611,11 +1634,18 @@
           },
           "publicName": {
             "type": "string"
+          },
+          "publicNameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "publicName",
+          "publicNameLatin",
           "legalName"
         ],
         "type": "object"
@@ -1638,6 +1668,12 @@
             "maxLength": 120,
             "minLength": 2,
             "type": "string"
+          },
+          "publicNameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1955,11 +1991,18 @@
               },
               "publicName": {
                 "type": "string"
+              },
+              "publicNameLatin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
               "publicName",
+              "publicNameLatin",
               "legalName"
             ],
             "type": "object"
@@ -2228,6 +2271,12 @@
             "maxLength": 120,
             "minLength": 2,
             "type": "string"
+          },
+          "publicNameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2399,7 +2448,13 @@
           "about": {
             "type": "string"
           },
+          "aboutEn": {
+            "type": "string"
+          },
           "displayName": {
+            "type": "string"
+          },
+          "displayNameLatin": {
             "type": "string"
           },
           "featuredService": {
@@ -2435,6 +2490,12 @@
                     ]
                   },
                   "customName": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "customNameEn": {
                     "type": [
                       "string",
                       "null"
@@ -2506,6 +2567,7 @@
                 "required": [
                   "code",
                   "customName",
+                  "customNameEn",
                   "id",
                   "durationMinutes",
                   "price"
@@ -2540,6 +2602,9 @@
                   ]
                 },
                 "clinicName": {
+                  "type": "string"
+                },
+                "clinicNameLatin": {
                   "type": "string"
                 },
                 "id": {
@@ -2629,6 +2694,7 @@
                 "id",
                 "label",
                 "clinicName",
+                "clinicNameLatin",
                 "addressLine1",
                 "addressLine2",
                 "postalCode",
@@ -2748,11 +2814,18 @@
                     "string",
                     "null"
                   ]
+                },
+                "customNameEn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
                 "code",
-                "customName"
+                "customName",
+                "customNameEn"
               ],
               "type": "object"
             },
@@ -2777,9 +2850,11 @@
           "rating",
           "slug",
           "displayName",
+          "displayNameLatin",
           "specialty",
           "languages",
           "about",
+          "aboutEn",
           "locations",
           "services",
           "serviceCount",
@@ -2795,6 +2870,9 @@
           "biography": {
             "type": "string"
           },
+          "biographyEn": {
+            "type": "string"
+          },
           "city": {
             "type": "string"
           },
@@ -2802,6 +2880,15 @@
             "type": "boolean"
           },
           "displayName": {
+            "type": "string"
+          },
+          "displayNameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayNameLatinShown": {
             "type": "string"
           },
           "languages": {
@@ -2852,6 +2939,9 @@
           "phone",
           "languages",
           "biography",
+          "displayNameLatin",
+          "displayNameLatinShown",
+          "biographyEn",
           "complete",
           "updatedAt"
         ],
@@ -2865,6 +2955,11 @@
             "maxLength": 600,
             "type": "string"
           },
+          "biographyEn": {
+            "default": "",
+            "maxLength": 600,
+            "type": "string"
+          },
           "city": {
             "maxLength": 100,
             "minLength": 2,
@@ -2874,6 +2969,12 @@
             "maxLength": 120,
             "minLength": 2,
             "type": "string"
+          },
+          "displayNameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "languages": {
             "default": [],
@@ -3129,6 +3230,30 @@
         "required": [
           "addressLine1",
           "postalCode",
+          "municipality"
+        ],
+        "type": "object"
+      },
+      "LocatedAddress": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "municipality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
           "municipality"
         ],
         "type": "object"
@@ -3409,11 +3534,18 @@
               },
               "publicName": {
                 "type": "string"
+              },
+              "publicNameLatin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
               "publicName",
+              "publicNameLatin",
               "legalName"
             ],
             "type": "object"
@@ -3623,6 +3755,12 @@
               "null"
             ]
           },
+          "customNameEn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "durationMinutes": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -3658,6 +3796,7 @@
           "id",
           "code",
           "customName",
+          "customNameEn",
           "durationMinutes",
           "priceFromMinor",
           "priceVisibility",
@@ -3712,6 +3851,18 @@
                     }
                   ]
                 },
+                "customNameEn": {
+                  "anyOf": [
+                    {
+                      "maxLength": 80,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional English name of a custom service"
+                },
                 "durationMinutes": {
                   "description": "5–480, in 5-minute steps",
                   "maximum": 9007199254740991,
@@ -3765,10 +3916,16 @@
           "clinicName": {
             "type": "string"
           },
+          "clinicNameLatin": {
+            "type": "string"
+          },
           "dentistId": {
             "type": "string"
           },
           "displayName": {
+            "type": "string"
+          },
+          "displayNameLatin": {
             "type": "string"
           },
           "kind": {
@@ -3853,9 +4010,11 @@
           "dentistId",
           "slug",
           "displayName",
+          "displayNameLatin",
           "specialty",
           "locationId",
           "clinicName",
+          "clinicNameLatin",
           "municipality",
           "latitude",
           "longitude",
@@ -3956,6 +4115,15 @@
           "name": {
             "type": "string"
           },
+          "nameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nameLatinShown": {
+            "type": "string"
+          },
           "permissions": {
             "items": {
               "enum": [
@@ -4015,6 +4183,8 @@
           "name",
           "firstName",
           "lastName",
+          "nameLatin",
+          "nameLatinShown",
           "email",
           "emailVerified",
           "image",
@@ -4080,6 +4250,9 @@
                   "biography": {
                     "type": "string"
                   },
+                  "biographyEn": {
+                    "type": "string"
+                  },
                   "city": {
                     "type": "string"
                   },
@@ -4087,6 +4260,15 @@
                     "type": "boolean"
                   },
                   "displayName": {
+                    "type": "string"
+                  },
+                  "displayNameLatin": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "displayNameLatinShown": {
                     "type": "string"
                   },
                   "languages": {
@@ -4137,6 +4319,9 @@
                   "phone",
                   "languages",
                   "biography",
+                  "displayNameLatin",
+                  "displayNameLatinShown",
+                  "biographyEn",
                   "complete",
                   "updatedAt"
                 ],
@@ -4266,11 +4451,18 @@
               },
               "publicName": {
                 "type": "string"
+              },
+              "publicNameLatin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
               "publicName",
+              "publicNameLatin",
               "legalName"
             ],
             "type": "object"
@@ -4557,6 +4749,9 @@
                   "clinicName": {
                     "type": "string"
                   },
+                  "clinicNameLatin": {
+                    "type": "string"
+                  },
                   "days": {
                     "items": {
                       "additionalProperties": false,
@@ -4633,6 +4828,12 @@
                           "null"
                         ]
                       },
+                      "customNameEn": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "durationMinutes": {
                         "maximum": 9007199254740991,
                         "minimum": -9007199254740991,
@@ -4648,6 +4849,7 @@
                       "id",
                       "code",
                       "customName",
+                      "customNameEn",
                       "durationMinutes"
                     ],
                     "type": "object"
@@ -4660,6 +4862,7 @@
                   "locationId",
                   "kind",
                   "clinicName",
+                  "clinicNameLatin",
                   "addressLine1",
                   "postalCode",
                   "municipality",
@@ -5146,7 +5349,13 @@
           "biography": {
             "type": "string"
           },
+          "biographyEn": {
+            "type": "string"
+          },
           "displayName": {
+            "type": "string"
+          },
+          "displayNameLatin": {
             "type": "string"
           },
           "id": {
@@ -5172,6 +5381,9 @@
                   ]
                 },
                 "clinicName": {
+                  "type": "string"
+                },
+                "clinicNameLatin": {
                   "type": "string"
                 },
                 "hours": {
@@ -5297,6 +5509,12 @@
                           "null"
                         ]
                       },
+                      "customNameEn": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "durationMinutes": {
                         "maximum": 9007199254740991,
                         "minimum": -9007199254740991,
@@ -5363,6 +5581,7 @@
                     "required": [
                       "code",
                       "customName",
+                      "customNameEn",
                       "id",
                       "durationMinutes",
                       "price"
@@ -5416,6 +5635,7 @@
                 "id",
                 "label",
                 "clinicName",
+                "clinicNameLatin",
                 "addressLine1",
                 "addressLine2",
                 "postalCode",
@@ -5469,9 +5689,11 @@
           "rating",
           "slug",
           "displayName",
+          "displayNameLatin",
           "specialty",
           "languages",
           "biography",
+          "biographyEn",
           "locations"
         ],
         "type": "object"
@@ -5481,6 +5703,9 @@
         "additionalProperties": false,
         "properties": {
           "author": {
+            "type": "string"
+          },
+          "authorLatin": {
             "type": "string"
           },
           "comment": {
@@ -5514,6 +5739,9 @@
             "additionalProperties": false,
             "properties": {
               "clinicName": {
+                "type": "string"
+              },
+              "clinicNameLatin": {
                 "type": "string"
               },
               "date": {
@@ -5551,13 +5779,21 @@
                   "string",
                   "null"
                 ]
+              },
+              "serviceNameEn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "date",
               "serviceCode",
               "serviceName",
-              "clinicName"
+              "serviceNameEn",
+              "clinicName",
+              "clinicNameLatin"
             ],
             "type": "object"
           }
@@ -5566,6 +5802,7 @@
           "id",
           "rating",
           "author",
+          "authorLatin",
           "createdAt",
           "visit",
           "comment",
@@ -5871,6 +6108,12 @@
                   "null"
                 ]
               },
+              "clinicNameLatin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "municipality": {
                 "type": "string"
               },
@@ -5894,6 +6137,7 @@
               "municipality",
               "timezone",
               "clinicName",
+              "clinicNameLatin",
               "addressLine1",
               "addressLine2",
               "postalCode",
@@ -6304,6 +6548,9 @@
           "author": {
             "type": "string"
           },
+          "authorLatin": {
+            "type": "string"
+          },
           "canReply": {
             "type": "boolean"
           },
@@ -6347,6 +6594,9 @@
               "displayName": {
                 "type": "string"
               },
+              "displayNameLatin": {
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -6355,7 +6605,8 @@
             },
             "required": [
               "id",
-              "displayName"
+              "displayName",
+              "displayNameLatin"
             ],
             "type": "object"
           },
@@ -6449,6 +6700,9 @@
               "clinicName": {
                 "type": "string"
               },
+              "clinicNameLatin": {
+                "type": "string"
+              },
               "date": {
                 "type": "string"
               },
@@ -6484,13 +6738,21 @@
                   "string",
                   "null"
                 ]
+              },
+              "serviceNameEn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "date",
               "serviceCode",
               "serviceName",
-              "clinicName"
+              "serviceNameEn",
+              "clinicName",
+              "clinicNameLatin"
             ],
             "type": "object"
           }
@@ -6499,6 +6761,7 @@
           "id",
           "rating",
           "author",
+          "authorLatin",
           "createdAt",
           "visit",
           "comment",
@@ -6904,6 +7167,9 @@
               "displayName": {
                 "type": "string"
               },
+              "displayNameLatin": {
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -6912,7 +7178,8 @@
             },
             "required": [
               "id",
-              "displayName"
+              "displayName",
+              "displayNameLatin"
             ],
             "type": "object"
           },
@@ -6957,6 +7224,9 @@
               "name": {
                 "type": "string"
               },
+              "nameLatin": {
+                "type": "string"
+              },
               "phone": {
                 "type": [
                   "string",
@@ -6967,6 +7237,7 @@
             "required": [
               "id",
               "name",
+              "nameLatin",
               "phone"
             ],
             "type": "object"
@@ -6978,6 +7249,9 @@
                 "type": "string"
               },
               "clinicName": {
+                "type": "string"
+              },
+              "clinicNameLatin": {
                 "type": "string"
               },
               "kind": {
@@ -6993,6 +7267,7 @@
             },
             "required": [
               "clinicName",
+              "clinicNameLatin",
               "addressLine1",
               "municipality",
               "kind"
@@ -7070,11 +7345,18 @@
                   "string",
                   "null"
                 ]
+              },
+              "nameEn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "code",
               "name",
+              "nameEn",
               "durationMinutes"
             ],
             "type": "object"
@@ -7440,6 +7722,12 @@
           },
           "lastName": {
             "type": "string"
+          },
+          "nameLatin": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12692,7 +12980,7 @@
         ]
       },
       "patch": {
-        "description": "Owner only. Changing the names does not send the addresses back to review.",
+        "description": "Owner only. Changing the names does not send the addresses back to review. `publicNameLatin`: the name on the English website (left out = unchanged, empty = made from publicName).",
         "parameters": [
           {
             "description": "Clinic id (UUID)",
@@ -15199,7 +15487,7 @@
     },
     "/api/v1/locations/locate": {
       "post": {
-        "description": "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
+        "description": "Verified dentist. For the address form: finds the address on OpenStreetMap before it is saved, so the owner checks the pin and moves it if needed; the form then sends `pin` with the address (source AUTO, or OWNER when moved). `municipality`: the area's Greek name as the map knows it (null if unknown), for the form to suggest. 422 `LOCATION_NOT_FOUND_ON_MAP` when not found in Greece.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -15217,7 +15505,7 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/MapPoint"
+                      "$ref": "#/components/schemas/LocatedAddress"
                     }
                   },
                   "required": [
@@ -18928,7 +19216,7 @@
         ]
       },
       "put": {
-        "description": "Sends the whole profile each time; the first save creates it. `phone` empty or null removes it; `languages` are ISO 639-1 codes from the list.",
+        "description": "Sends the whole profile each time; the first save creates it. `phone` empty or null removes it; `languages` are ISO 639-1 codes from the list. `displayNameLatin` (no Greek letters) and `biographyEn` are optional: empty = the English website shows the name in Latin characters made by ELOT 743, and the Greek biography.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -19176,7 +19464,7 @@
     },
     "/api/v1/users/me/name": {
       "patch": {
-        "description": "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence.",
+        "description": "Patients correct their first and last name (1–80 characters each); `name` becomes \"First Last\". Professionals cannot (403): their name is checked against their licence. Optional `nameLatin`: the name in Latin characters for the English website (no Greek letters); left out = unchanged, empty = made from the Greek name by ELOT 743.",
         "requestBody": {
           "content": {
             "application/json": {
