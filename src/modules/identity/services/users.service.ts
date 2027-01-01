@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@/platform/i18n/locale";
 import type { TransactionClient, DbClient } from "@/platform/database/transaction";
 import type { RequestMeta } from "@/platform/utils/request-meta";
 import { AUDIT_ACTIONS, type AuditRecorder } from "@/platform/audit/audit.types";
@@ -55,11 +56,12 @@ export class UsersService {
    * Everything the server sets on a new account at sign-up: validated account type and names,
    * `name` rebuilt as "First Last", and the starting status / licence review.
    */
-  prepareSignUp(input: { accountType: unknown; firstName: unknown; lastName: unknown }): NewUserState & {
+  prepareSignUp(input: { accountType: unknown; firstName: unknown; lastName: unknown; locale?: unknown }): NewUserState & {
     accountType: AccountType;
     firstName: string;
     lastName: string;
     name: string;
+    locale: Locale;
   } {
     const initial = this.initialStateForSignUp(input.accountType);
     const names = SignUpNamesInput.safeParse({ firstName: input.firstName, lastName: input.lastName });
@@ -69,7 +71,9 @@ export class UsersService {
       );
     }
     const { firstName, lastName } = names.data;
-    return { ...initial, firstName, lastName, name: User.fullName(firstName, lastName) };
+    // The website's language at sign-up (29 Dec 2026); anything else means Greek.
+    const locale = isLocale(input.locale) ? input.locale : DEFAULT_LOCALE;
+    return { ...initial, firstName, lastName, name: User.fullName(firstName, lastName), locale };
   }
 
   async recordSignUp(userId: string, accountType: unknown, meta: Partial<RequestMeta> = {}): Promise<void> {
@@ -173,6 +177,14 @@ export class UsersService {
    * A patient corrects their first and last name. Dentists and other professionals cannot: their name is checked
    * against their licence (support changes it).
    */
+  /** The language the user reads the platform in (emails follow it). Any account that can sign in; no audit entry. */
+  async setMyLocale(userId: string, locale: Locale): Promise<User> {
+    const user = await this.deps.users.findById(userId);
+    if (!user) throw new UserNotFoundError();
+    if (user.setLocale(locale)) await this.deps.users.save(user);
+    return user;
+  }
+
   async renameMe(userId: string, firstName: string, lastName: string, meta: Partial<RequestMeta> = {}, nameLatin?: string | null): Promise<User> {
     return this.deps.runInTransaction(async (tx) => {
       const user = await this.requireUser(userId, tx);

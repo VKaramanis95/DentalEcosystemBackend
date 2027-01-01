@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { optionalLatinName } from "@/platform/validation/latin";
+import { LOCALES } from "@/platform/i18n/locale";
 import { latinName } from "@/platform/text/latin";
 import { PERMISSIONS } from "../policies/permissions";
 import {
@@ -51,6 +52,8 @@ export const MeResponse = z.object({
   nameLatin: z.string().nullable(),
   /** The name as the English website shows it. */
   nameLatinShown: z.string(),
+  /** The language the user reads the platform in; emails are written in it. */
+  locale: z.enum(LOCALES),
   email: z.email(),
   emailVerified: z.boolean(),
   image: z.string().nullable(),
@@ -74,6 +77,7 @@ export function toMeResponse(user: User): MeResponse {
     lastName: user.lastName,
     nameLatin: user.nameLatin,
     nameLatinShown: latinName(user.name, user.nameLatin),
+    locale: user.locale,
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,
@@ -88,3 +92,6 @@ export function toMeResponse(user: User): MeResponse {
     createdAt: user.createdAt.toISOString(),
   };
 }
+
+/** PUT /api/v1/users/me/locale { locale } – the language the user reads the platform in (emails follow it). */
+export const UpdateMyLocaleRequest = z.object({ locale: z.enum(LOCALES) });

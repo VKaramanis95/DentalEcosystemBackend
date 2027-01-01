@@ -33,10 +33,13 @@ const EnvSchema = z.object({
 
   /**
    * How emails are sent. `log` writes them to the server log and is allowed only in development and test.
-   * A real provider must be chosen before production (decision pending).
+   * `brevo` (29 Dec 2026) sends them through Brevo's API with BREVO_API_KEY; MAIL_FROM must be a sender or domain
+   * verified in the Brevo account.
    */
-  MAIL_DRIVER: z.enum(["log"]).default("log"),
+  MAIL_DRIVER: z.enum(["log", "brevo"]).default("log"),
   MAIL_FROM: z.string().default("Dental Ecosystem <no-reply@localhost>"),
+  /** Brevo → SMTP & API → API keys. Needed when MAIL_DRIVER=brevo. */
+  BREVO_API_KEY: z.string().min(20).optional(),
   /** Public URL of the website, for links in emails (no trailing slash). */
   WEBSITE_URL: z.url().default("http://localhost:3000"),
   /**
@@ -75,6 +78,12 @@ const EnvSchema = z.object({
       path: ["MAIL_DRIVER"],
       message: "The `log` mail driver is not allowed in production. Configure a real email provider.",
     });
+  }
+  if (value.MAIL_DRIVER === "brevo" && !value.BREVO_API_KEY) {
+    ctx.addIssue({ code: "custom", path: ["BREVO_API_KEY"], message: "BREVO_API_KEY is required when MAIL_DRIVER=brevo." });
+  }
+  if (value.MAIL_DRIVER === "brevo" && !/<?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?\s*$/.test(value.MAIL_FROM)) {
+    ctx.addIssue({ code: "custom", path: ["MAIL_FROM"], message: "MAIL_FROM must hold the sender address verified in Brevo, e.g. Dental Ecosystem <no-reply@example.gr>." });
   }
   if (value.NODE_ENV === "production" && !value.BETTER_AUTH_URL.startsWith("https://")) {
     ctx.addIssue({ code: "custom", path: ["BETTER_AUTH_URL"], message: "BETTER_AUTH_URL must use https in production." });

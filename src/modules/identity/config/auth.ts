@@ -9,7 +9,7 @@ import { env } from "@/platform/config/env";
 import { logger } from "@/platform/utils/logger";
 import { mailer } from "@/platform/utils/mailer";
 import { metaFromHeaders } from "@/platform/utils/request-meta";
-import { resetPasswordEmail, verificationEmail } from "../lib/auth-emails";
+import { authEmailLocale, resetPasswordEmail, verificationEmail } from "../lib/auth-emails";
 import { usersService } from "../container";
 import { ACCOUNT_TYPES, USER_STATUSES, VERIFICATION_STATUSES } from "../models/user.model";
 
@@ -76,6 +76,8 @@ export const auth = betterAuth({
       // Required at sign-up by the create hook below; `name` is rebuilt from them.
       firstName: { type: "string", required: false, input: true },
       lastName: { type: "string", required: false, input: true },
+      // The website's language at sign-up (29 Dec 2026): emails are written in it. Checked by the create hook.
+      locale: { type: ["el", "en"], required: false, input: true, defaultValue: "el" },
       status: { type: [...USER_STATUSES], required: false, input: false, defaultValue: "PENDING" },
       verificationStatus: { type: [...VERIFICATION_STATUSES], required: false, input: false, defaultValue: "NOT_REQUIRED" },
       lastLoginAt: { type: "date", required: false, input: false },
@@ -100,7 +102,9 @@ export const auth = betterAuth({
           logger.info("auth.reset_password_skipped", { userId: user.id });
           return;
         }
-        await mailer.send(resetPasswordEmail(user.email, user.name, url, RESET_PASSWORD_LINK_SECONDS / 60));
+        // In the language of the page the request came from, else the user's own (29 Dec 2026).
+        const locale = authEmailLocale(url, (user as { locale?: unknown }).locale);
+        await mailer.send(resetPasswordEmail(user.email, user.name, url, RESET_PASSWORD_LINK_SECONDS / 60, locale));
       });
     },
     // The password is already changed at this point, so an audit failure is logged instead of failing the request.
@@ -118,7 +122,8 @@ export const auth = betterAuth({
     autoSignInAfterVerification: false,
     expiresIn: 60 * 60 * 24,
     sendVerificationEmail: async ({ user, url }) => {
-      sendInBackground("verify_email", () => mailer.send(verificationEmail(user.email, user.name, url)));
+      const locale = authEmailLocale(url, (user as { locale?: unknown }).locale);
+      sendInBackground("verify_email", () => mailer.send(verificationEmail(user.email, user.name, url, locale)));
     },
     afterEmailVerification: async (user, request) => {
       await callUsersService(() => usersService.onEmailVerified(user.id, metaFromHeaders(request?.headers)));
@@ -131,7 +136,7 @@ export const auth = betterAuth({
         // Validates account type, first and last name; sets `name` and the server-owned fields.
         before: async (user) => {
           const prepared = await callUsersService(() =>
-            usersService.prepareSignUp({ accountType: user.accountType, firstName: user.firstName, lastName: user.lastName }),
+            usersService.prepareSignUp({ accountType: user.accountType, firstName: user.firstName, lastName: user.lastName, locale: user.locale }),
           );
           return { data: { ...user, ...prepared } };
         },

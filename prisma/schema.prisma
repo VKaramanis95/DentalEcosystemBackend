@@ -70,6 +70,8 @@ model User {
   lastName           String?
   /// The name in Latin characters for the English website (29 Dec 2026); empty = made from the Greek one (ELOT 743).
   nameLatin          String?
+  /// The language the user reads the platform in, "el" or "en" (CHECK); emails are written in it (29 Dec 2026).
+  locale             String    @default("el")
   accountType        AccountType?
   verificationStatus VerificationStatus @default(NOT_REQUIRED)
   status             UserStatus         @default(PENDING)
@@ -797,6 +799,8 @@ model Notification {
   readAt      DateTime?
   emailWanted Boolean   @default(false)
   emailedAt   DateTime?
+  /// Set while a run is sending the email (30 Dec 2026), so two runs never send it twice; cleared if sending fails.
+  emailClaimedAt DateTime?
   createdAt   DateTime  @default(now())
 
   @@index([userId, createdAt])

@@ -85,6 +85,18 @@ describe("auth flow", () => {
     expect(account.password).not.toBe(password);
   });
 
+  it("keeps the website's language from sign-up, and the user can change it (29 Dec 2026)", async () => {
+    const response = await signUp({ name: "x", firstName: "Mary", lastName: "English", email: email("english1"), password, accountType: "PATIENT", locale: "en" });
+    expect(response.status).toBe(200);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: email("english1") } });
+    expect(user.locale).toBe("en");
+    expect((await usersService.setMyLocale(user.id, "el")).locale).toBe("el");
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).locale).toBe("el");
+    // Without a language the account is Greek.
+    await signUp({ name: "x", firstName: "Plain", lastName: "Greek", email: email("greek1"), password, accountType: "PATIENT" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { email: email("greek1") } })).locale).toBe("el");
+  });
+
   it("rejects a sign-up without a last name", async () => {
     const address = email("nolastname");
     const response = await signUp({ name: "No Last", firstName: "No", email: address, password, accountType: "PATIENT" });

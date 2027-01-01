@@ -104,4 +104,29 @@ describe("notifications flow", () => {
     expect(await prisma.chairListing.findUniqueOrThrow({ where: { resourceId: chair.id } })).toMatchObject({ state: "PUBLISHED", publishWhenApproved: false });
     expect(await types(ownerId)).toEqual(["LOCATION_APPROVED", "CHAIRS_PUBLISHED"]);
   });
+
+  it("sends each waiting email once, even when two runs meet, and keeps a failed one for later (30 Dec 2026)", async () => {
+    const reader = await createUser("ClaimReader", { accountType: "PATIENT" });
+    await prisma.notification.updateMany({ where: { emailWanted: true, emailedAt: null }, data: { emailedAt: new Date() } });
+    for (const link of ["/x", "/y", "/z"]) await notificationsService.toUsers([reader], { type: "APPOINTMENT_REMINDER", data: {}, link });
+    const sent: string[] = [];
+    let down = true;
+    const mailer = {
+      send: async (message: { to: string; subject: string; text: string }) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (down && sent.length === 2) throw new Error("timeout");
+        sent.push(message.to);
+      },
+    };
+    const options = { enabled: true, websiteUrl: "https://dental.gr" };
+    const runs = await Promise.all([notificationsService.sendPendingEmails(mailer, options), notificationsService.sendPendingEmails(mailer, options)]);
+    expect(runs[0]! + runs[1]!).toBe(2);
+    expect(sent).toHaveLength(2);
+    const left = await prisma.notification.findMany({ where: { userId: reader, emailedAt: null }, select: { emailClaimedAt: true } });
+    expect(left).toEqual([{ emailClaimedAt: null }]);
+    down = false;
+    expect(await notificationsService.sendPendingEmails(mailer, options)).toBe(1);
+    expect(await prisma.notification.count({ where: { userId: reader, emailedAt: null } })).toBe(0);
+  });
 });
+

@@ -30,7 +30,7 @@ The bell for dentists and staff, with an email outbox ready for later.
 | APPOINTMENT_RESCHEDULED | the dentist | the patient moved the visit (`data.startsAt` new, `data.previousStartsAt` old) |
 | DENTIST_DAY_SUMMARY | the dentist | from 07:00 on a day with confirmed visits (`date`, `count`, `first`, `times`) |
 | REVIEW_INVITE | the patient | from 10:00 the day after a completed visit without a review |
-| APPOINTMENT_REMINDER | the patient | 24 hours and 2 hours before a confirmed visit (`npm run appointments:send-reminders`) |
+| APPOINTMENT_REMINDER | the patient | 24 hours and 2 hours before a confirmed visit (`POST /api/v1/jobs/reminders`) |
 | REVIEW_RECEIVED | the dentist | a patient reviewed a visit (`data.rating`, `data.service`) |
 | REVIEW_REJECTED | the author | staff did not approve a comment or reply (`data.part`, `data.reason`) |
 | ADMIN_REVIEW_TO_CHECK | staff with verification.review | a comment or reply waits for approval |
@@ -45,5 +45,7 @@ The bell for dentists and staff, with an email outbox ready for later.
 ## Email (infrastructure only, for later)
 
 - Important types (`NOTIFICATION_TYPES[type].email`) are stored with `emailWanted = true`: an outbox.
-- `npm run notifications:send-emails` sends the waiting ones through the mailer and sets `emailedAt`; it does nothing while `NOTIFICATION_EMAILS=false` (default).
-- To switch on: choose an email provider (MAIL_DRIVER), approve the wording in `src/modules/notifications/email/render.ts` (Greek placeholder now) and store each user's language, set `WEBSITE_URL` and `NOTIFICATION_EMAILS=true`, and run the command every few minutes (scheduled task).
+- With `NOTIFICATION_EMAILS=true` they are sent about a second after they are made (30 Dec 2026; one run at a time, so nothing goes twice). `POST /api/v1/jobs/notification-emails` (or `/api/v1/jobs/run`, with `Authorization: Bearer <CRON_SECRET>`) sends any still waiting through the mailer and sets `emailedAt`; it does nothing while `NOTIFICATION_EMAILS=false` (default).
+- Emails are written in each reader's language (`users.locale`, 29 Dec 2026): Greek or English, with names in Latin characters and dates in English for English readers (`src/modules/notifications/email/render.ts`). One failing email does not stop the others: an address the provider refuses is not tried again, any other failure waits for the next run.
+- Sent about 1.5 s after the change (once the caller's transaction is saved), and by the jobs endpoint for anything left (30 Dec 2026). Each email is claimed first (`emailClaimedAt`, one conditional update), so the two never send the same one; a failed send gives it back, and a claim older than 10 minutes can be taken again.
+- To switch on: `MAIL_DRIVER=brevo` with `BREVO_API_KEY` and a verified `MAIL_FROM` (see docs/email.md), `WEBSITE_URL`, `NOTIFICATION_EMAILS=true`.

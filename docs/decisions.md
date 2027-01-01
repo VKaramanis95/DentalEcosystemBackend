@@ -212,3 +212,16 @@ The area (`municipality`) must be written in Greek letters (400 otherwise), so t
 the address lookup returns the map's Greek name for the area (`municipality` in `POST /locations/locate`) for the form
 to offer. Writing the same address in other letters or accents ("Chaidari" → "Χαϊδάρι") is not an address change:
 no new premises review and the map point stays.
+
+## 2026-12-29 — Email provider and the user's language
+
+Emails go through Brevo's API (`MAIL_DRIVER=brevo`, docs/email.md): an EU provider with a free plan, no extra package
+(plain HTTPS). Every user has a language (`users.locale`, `el` or `en`), taken at sign-up from the website's language
+and updated at sign-in and when the user switches language; account and notification emails are written in it.
+
+## 2026-12-30 — Notification emails go out at once
+
+The outbox stays (the email is saved with the change, so nothing is lost and a booking never waits for the provider),
+but the API now sends the new emails in the background about 1.5 seconds after the change. The jobs endpoint remains
+the safety net for anything that failed. Each email is claimed in the database before sending, so the two (or several
+API instances) never send the same one.

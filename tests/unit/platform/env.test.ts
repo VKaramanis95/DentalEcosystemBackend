@@ -27,6 +27,12 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, GEOCODER: "google" })).toThrow(/GEOCODER/);
   });
 
+  it("needs a Brevo key and a sender address for MAIL_DRIVER=brevo (29 Dec 2026)", () => {
+    expect(() => parseEnv({ ...valid, MAIL_DRIVER: "brevo" })).toThrow(/BREVO_API_KEY/);
+    expect(() => parseEnv({ ...valid, MAIL_DRIVER: "brevo", BREVO_API_KEY: "k".repeat(30), MAIL_FROM: "Dental Ecosystem" })).toThrow(/MAIL_FROM/);
+    expect(parseEnv({ ...valid, MAIL_DRIVER: "brevo", BREVO_API_KEY: "k".repeat(30), MAIL_FROM: "Dental Ecosystem <no-reply@dental.gr>" }).MAIL_DRIVER).toBe("brevo");
+  });
+
   it("rejects a short auth secret", () => {
     expect(() => parseEnv({ ...valid, BETTER_AUTH_SECRET: "short" })).toThrow(/BETTER_AUTH_SECRET/);
   });

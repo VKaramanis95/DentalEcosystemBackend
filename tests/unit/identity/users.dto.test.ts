@@ -19,6 +19,7 @@ describe("toMeResponse", () => {
         "lastLoginAt",
         "lastName",
         "limitedAccess",
+        "locale",
         "name",
         "nameLatin",
         "nameLatinShown",

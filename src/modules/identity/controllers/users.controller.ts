@@ -1,4 +1,4 @@
-import { CloseMyAccountRequest, UpdateMyNameRequest, toMeResponse } from "../dtos/users.dto";
+import { CloseMyAccountRequest, UpdateMyLocaleRequest, UpdateMyNameRequest, toMeResponse } from "../dtos/users.dto";
 import { metaFromNodeRequest } from "@/platform/utils/request-meta";
 import { accountClosureService, usersService } from "../container";
 import { parseInput, sendData, type RouteHandler } from "@/platform/middleware/api-handler";
@@ -29,6 +29,17 @@ export const updateMyName: RouteHandler = async (req, res) => {
   const { user } = await requireAuth(req);
   const { firstName, lastName, nameLatin } = parseInput(UpdateMyNameRequest, req.body);
   sendData(res, 200, toMeResponse(await usersService.renameMe(user.id, firstName, lastName, metaFromNodeRequest(req), nameLatin)));
+};
+
+/**
+ * PUT /api/v1/users/me/locale { locale: "el" | "en" }
+ * The language the user reads the platform in; emails are written in it. The website sends it at sign-in and when
+ * the user switches language. Returns 200 { data: MeResponse }. Errors: 400 VALIDATION_ERROR, 401.
+ */
+export const updateMyLocale: RouteHandler = async (req, res) => {
+  const { user } = await requireAuth(req, { allowLimitedAccess: true });
+  const { locale } = parseInput(UpdateMyLocaleRequest, req.body);
+  sendData(res, 200, toMeResponse(await usersService.setMyLocale(user.id, locale)));
 };
 
 /**

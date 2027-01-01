@@ -4112,6 +4112,13 @@
           "limitedAccess": {
             "type": "boolean"
           },
+          "locale": {
+            "enum": [
+              "el",
+              "en"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -4185,6 +4192,7 @@
           "lastName",
           "nameLatin",
           "nameLatinShown",
+          "locale",
           "email",
           "emailVerified",
           "image",
@@ -7714,6 +7722,22 @@
         ],
         "type": "object"
       },
+      "UpdateMyLocaleRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "locale": {
+            "enum": [
+              "el",
+              "en"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "type": "object"
+      },
       "UpdateMyNameRequest": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
@@ -7817,6 +7841,13 @@
           },
           "lastName": {
             "type": "string"
+          },
+          "locale": {
+            "default": "el",
+            "type": [
+              "el",
+              "en"
+            ]
           },
           "name": {
             "type": "string"
@@ -9723,6 +9754,13 @@
                   "lastName": {
                     "example": "Papadopoulou",
                     "maxLength": 80,
+                    "type": "string"
+                  },
+                  "locale": {
+                    "enum": [
+                      "el",
+                      "en"
+                    ],
                     "type": "string"
                   },
                   "name": {
@@ -19457,6 +19495,73 @@
           }
         ],
         "summary": "Submit or correct my licence details",
+        "tags": [
+          "My account"
+        ]
+      }
+    },
+    "/api/v1/users/me/locale": {
+      "put": {
+        "description": "The language the user reads the platform in (`el` or `en`); emails are written in it. The website sends it at sign-in and when the user switches language. Allowed for PENDING and RESTRICTED users too. New accounts take the `locale` sent at sign-up (default `el`).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMyLocaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Me"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed-in user"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid input"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not signed in, or the account can no longer sign in"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set my language",
         "tags": [
           "My account"
         ]

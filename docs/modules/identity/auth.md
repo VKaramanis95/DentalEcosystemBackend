@@ -93,6 +93,7 @@ Errors: `400 VALIDATION_ERROR` (bad id/body, invalid transition, own status), `4
 ## Deployment notes
 - The proxy/load balancer must overwrite `x-forwarded-for` (used for rate limits and audit IPs).
 - Production refuses to start with `MAIL_DRIVER=log` or a non-https `BETTER_AUTH_URL`.
+- Confirmation and password-reset emails are in Greek or English (29 Dec 2026): the language of the website page the request came from (the link's `callbackURL`), else the user's `locale`. Sign-up takes `locale` (`el`/`en`, default `el`); `PUT /api/v1/users/me/locale` changes it.
 - Existing NestJS users (bcrypt passwords) are not migrated; this API starts with a new database.
 
 ## Not built yet

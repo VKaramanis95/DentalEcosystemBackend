@@ -1,3 +1,4 @@
+import { isLocale, type Locale } from "@/platform/i18n/locale";
 import type { PlatformRole } from "./roles";
 import {
   CannotChangeVerificationError,
@@ -76,6 +77,8 @@ export interface UserProps {
   lastName: string | null;
   /** The name in Latin characters the person chose for the English website; null = made from `name` (29 Dec 2026). */
   nameLatin?: string | null;
+  /** The language the user reads the platform in; emails are written in it (29 Dec 2026). Default "el". */
+  locale?: string;
   email: string;
   emailVerified: boolean;
   image: string | null;
@@ -147,6 +150,9 @@ export class User {
   }
   get nameLatin(): string | null {
     return this.props.nameLatin ?? null;
+  }
+  get locale(): Locale {
+    return isLocale(this.props.locale) ? this.props.locale : "el";
   }
   get email(): string {
     return this.props.email;
@@ -257,6 +263,13 @@ export class User {
   /** The person corrects their name; `name` is rebuilt as "First Last" (Better Auth reads it). */
   rename(firstName: string, lastName: string): void {
     Object.assign(this.props, { firstName, lastName, name: User.fullName(firstName, lastName) });
+  }
+
+  /** The language the user reads the platform in. Returns false when it was already that one. */
+  setLocale(locale: Locale): boolean {
+    if (this.locale === locale) return false;
+    this.props.locale = locale;
+    return true;
   }
 
   /** The name in Latin characters for the English website; empty or null = made from the name automatically. */

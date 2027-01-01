@@ -17,6 +17,8 @@ export interface PendingEmail {
   link: string;
   email: string;
   name: string;
+  /** The reader's language: "el" or "en" (29 Dec 2026). */
+  locale: string;
 }
 
 /** The only place that reads and writes notifications through Prisma. */
@@ -29,8 +31,15 @@ export interface NotificationsRepository {
   markAllRead(userId: string, now: Date, db?: DbClient): Promise<number>;
   /** Active staff members holding any of these roles. */
   staffUserIds(roles: readonly string[], db?: DbClient): Promise<string[]>;
-  pendingEmails(limit: number, db?: DbClient): Promise<PendingEmail[]>;
+  /**
+   * Claims up to `limit` waiting emails, oldest first, and returns them (30 Dec 2026). Each is claimed with one
+   * conditional update, so two runs at the same moment never get the same email. Claims older than `staleBefore`
+   * (a run that stopped half way) can be taken again.
+   */
+  claimEmails(limit: number, now: Date, staleBefore: Date, db?: DbClient): Promise<PendingEmail[]>;
   markEmailed(ids: string[], now: Date, db?: DbClient): Promise<void>;
+  /** Gives claimed emails back to the queue (sending failed; the next run tries again). */
+  releaseEmails(ids: string[], db?: DbClient): Promise<void>;
 }
 
 const FIELDS = { id: true, userId: true, type: true, data: true, link: true, readAt: true, createdAt: true } as const;
@@ -77,17 +86,28 @@ export class PrismaNotificationsRepository implements NotificationsRepository {
     return [...new Set(rows.map((row) => row.userId))];
   }
 
-  async pendingEmails(limit: number, db: DbClient = prisma): Promise<PendingEmail[]> {
+  async claimEmails(limit: number, now: Date, staleBefore: Date, db: DbClient = prisma): Promise<PendingEmail[]> {
+    const free = { emailWanted: true, emailedAt: null, OR: [{ emailClaimedAt: null }, { emailClaimedAt: { lt: staleBefore } }] };
+    const candidates = await db.notification.findMany({ where: free, orderBy: { createdAt: "asc" }, take: limit, select: { id: true } });
+    const claimed: string[] = [];
+    for (const { id } of candidates) {
+      const { count } = await db.notification.updateMany({ where: { id, ...free }, data: { emailClaimedAt: now } });
+      if (count === 1) claimed.push(id);
+    }
+    if (!claimed.length) return [];
     const rows = await db.notification.findMany({
-      where: { emailWanted: true, emailedAt: null },
+      where: { id: { in: claimed } },
       orderBy: { createdAt: "asc" },
-      take: limit,
-      select: { id: true, type: true, data: true, link: true, user: { select: { email: true, name: true } } },
+      select: { id: true, type: true, data: true, link: true, user: { select: { email: true, name: true, locale: true } } },
     });
-    return rows.map((row) => ({ id: row.id, type: row.type as NotificationType, data: (row.data ?? {}) as NotificationData, link: row.link, email: row.user.email, name: row.user.name }));
+    return rows.map((row) => ({ id: row.id, type: row.type as NotificationType, data: (row.data ?? {}) as NotificationData, link: row.link, email: row.user.email, name: row.user.name, locale: row.user.locale }));
   }
 
   async markEmailed(ids: string[], now: Date, db: DbClient = prisma): Promise<void> {
-    if (ids.length) await db.notification.updateMany({ where: { id: { in: ids } }, data: { emailedAt: now } });
+    if (ids.length) await db.notification.updateMany({ where: { id: { in: ids } }, data: { emailedAt: now, emailClaimedAt: null } });
+  }
+
+  async releaseEmails(ids: string[], db: DbClient = prisma): Promise<void> {
+    if (ids.length) await db.notification.updateMany({ where: { id: { in: ids }, emailedAt: null }, data: { emailClaimedAt: null } });
   }
 }

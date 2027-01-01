@@ -52,7 +52,11 @@ describe("UsersService", () => {
         lastName: "Papa Dopoulou",
         name: "Maria Papa Dopoulou",
         status: "PENDING",
+        locale: "el",
       });
+      // The website's language at sign-up (29 Dec 2026); anything unknown means Greek.
+      expect(service.prepareSignUp({ accountType: "PATIENT", firstName: "A", lastName: "B", locale: "en" }).locale).toBe("en");
+      expect(service.prepareSignUp({ accountType: "PATIENT", firstName: "A", lastName: "B", locale: "fr" }).locale).toBe("el");
     });
 
     it.each([
@@ -187,6 +191,9 @@ describe("UsersService", () => {
     expect(audit.entries.at(-1)).toMatchObject({ action: "users.renamed", metadata: { before: "Nikos Old", after: "Νίκος Παπαδόπουλος" } });
     // The Latin form for the English website: kept when left out, set when given, cleared when empty.
     expect(renamed.nameLatin).toBeNull();
+    // The language the user reads the platform in (29 Dec 2026).
+    expect((await service.setMyLocale(patient.id, "en")).locale).toBe("en");
+    expect((await service.setMyLocale(patient.id, "en")).locale).toBe("en");
     expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {}, "  Nick   Papadopoulos ")).nameLatin).toBe("Nick Papadopoulos");
     expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {})).nameLatin).toBe("Nick Papadopoulos");
     expect((await service.renameMe(patient.id, "Νίκος", "Παπαδόπουλος", {}, "")).nameLatin).toBeNull();

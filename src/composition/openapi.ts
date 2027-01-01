@@ -55,7 +55,7 @@ import { AppointmentResponse, AvailabilityResponse, BookAppointmentRequest, Canc
 import { AreasResponse, DentistCardResponse, MapPinResponse, PublicDentistResponse } from "@/modules/directory";
 import { LocateAddressRequest, LocatedAddressResponse, MapPointResponse, SetPinRequest } from "@/modules/practices";
 import { MyUsernameResponse, UsernameRequest, UsernameResponse } from "@/modules/identity";
-import { CloseMyAccountRequest, MeResponse, UpdateMyNameRequest } from "@/modules/identity";
+import { CloseMyAccountRequest, MeResponse, UpdateMyLocaleRequest, UpdateMyNameRequest } from "@/modules/identity";
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from "@/platform/validation/pagination";
 import { CHAIR_LISTING_STATES, CHAIR_RATE_UNITS } from "@/modules/rent-a-chair";
 import { USERNAME_PROBLEMS, USERNAME_STATES } from "@/modules/identity";
@@ -301,6 +301,16 @@ export const V1_PATHS: Record<string, JsonObject> = {
       security: signedIn,
       requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateMyNameRequest" }) },
       responses: { "200": { description: "The signed-in user", content: json(dataOf({ $ref: "#/components/schemas/Me" })) }, ...errors(400, 401, 403) },
+    },
+  },
+  "/api/v1/users/me/locale": {
+    put: {
+      tags: ["My account"],
+      summary: "Set my language",
+      description: "The language the user reads the platform in (`el` or `en`); emails are written in it. The website sends it at sign-in and when the user switches language. Allowed for PENDING and RESTRICTED users too. New accounts take the `locale` sent at sign-up (default `el`).",
+      security: signedIn,
+      requestBody: { required: true, content: json({ $ref: "#/components/schemas/UpdateMyLocaleRequest" }) },
+      responses: { "200": { description: "The signed-in user", content: json(dataOf({ $ref: "#/components/schemas/Me" })) }, ...errors(400, 401) },
     },
   },
   "/api/v1/users": {
@@ -1607,6 +1617,7 @@ export async function buildOpenApiDocument(): Promise<JsonObject> {
         DentistCard: schema(DentistCardResponse),
         FavoriteIds: { type: "object", required: ["ids"], properties: { ids: { type: "array", items: { type: "string", format: "uuid" } } } },
         UpdateMyNameRequest: schema(UpdateMyNameRequest, "input"),
+        UpdateMyLocaleRequest: schema(UpdateMyLocaleRequest, "input"),
         CloseMyAccountRequest: schema(CloseMyAccountRequest, "input"),
         MapPin: schema(MapPinResponse),
         PublicDentist: schema(PublicDentistResponse),
